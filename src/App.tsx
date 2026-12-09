@@ -9,6 +9,7 @@ import { ProjectPrompts } from "@/pages/ProjectPrompts";
 import { Export } from "@/pages/Export";
 import { SearchResults } from "@/pages/SearchResults";
 import { ExternalSessions } from "@/pages/ExternalSessions";
+import { Usage } from "@/pages/Usage";
 
 // 对话详情带着 Markdown 渲染与语法高亮，单独拆包按需加载
 const ConversationDetail = lazy(() =>
@@ -57,6 +58,7 @@ export default function App() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Home />} />
+            <Route path="usage" element={<Usage />} />
             <Route path="export" element={<Export />} />
             <Route path="search" element={<SearchResults />} />
             <Route path="external" element={<ExternalSessions />} />

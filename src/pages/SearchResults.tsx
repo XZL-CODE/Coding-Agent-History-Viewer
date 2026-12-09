@@ -9,7 +9,11 @@ import {
   SearchX,
 } from "lucide-react";
 import { useStore } from "@/store";
-import { useConversationSearch, useSearch } from "@/hooks/queries";
+import {
+  useConversationSearch,
+  useSearch,
+  useShownAgentFilter,
+} from "@/hooks/queries";
 import { PromptList, type PromptListItem } from "@/components/PromptList";
 import { ConversationHits } from "@/components/ConversationHits";
 import { AgentFilterControl } from "@/components/AgentBadge";
@@ -35,7 +39,9 @@ export function SearchResults() {
     () => parseSearchParams(location.search),
     [location.search]
   );
-  const { q, scope, project, agent, mode } = urlState;
+  const { q, scope, project, mode } = urlState;
+  // 链接里的来源已在设置中停用时按「全部」搜索
+  const agent = useShownAgentFilter(urlState.agent);
 
   // URL 变化（输入、返回键、直接打开链接）时同步顶栏输入框
   useEffect(() => {

@@ -4,7 +4,7 @@ use cc_history_viewer_lib::codex_parser;
 use cc_history_viewer_lib::indexer;
 use cc_history_viewer_lib::models::{Agent, AgentFilter, PromptOrigin};
 use cc_history_viewer_lib::state::{
-    ClaudeDataPaths, CodexDataPaths, DataPaths, GeminiDataPaths, GrokDataPaths,
+    ClaudeDataPaths, CodexDataPaths, DataPaths, DeepSeekDataPaths, GeminiDataPaths, GrokDataPaths,
 };
 use cc_history_viewer_lib::usage_detail;
 use std::fs;
@@ -40,6 +40,8 @@ fn codex_only_paths() -> DataPaths {
             vec![PathBuf::from("/synthetic/nonexistent-cursor")],
             PathBuf::from("/synthetic/nonexistent-cursor-app"),
         ),
+        deepseek: DeepSeekDataPaths::under(PathBuf::from("/synthetic/nonexistent-dsh")),
+        hidden_agents: Vec::new(),
     }
 }
 

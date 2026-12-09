@@ -4,7 +4,7 @@
 
 # Coding Agent History Viewer
 
-**本地、只读地浏览 Claude Code、OpenAI Codex、Antigravity 与 Grok Build 的 Prompt、会话和用量**
+**本地、只读地浏览 Claude Code、OpenAI Codex、Antigravity、Grok Build 与 DeepSeek Harness 的 Prompt、会话和用量**
 
 [English](./README.md) · 简体中文
 
@@ -12,11 +12,13 @@
 
 ---
 
-Coding Agent History Viewer 是一个 Tauri 桌面应用。它在本机扫描 Claude Code、OpenAI Codex、Antigravity（Antigravity CLI 及它接替的 Gemini CLI）与 Grok Build（原 Cursor：Grok Build TUI、Grok CLI、桌面应用及旧版 Cursor CLI）的历史记录，按工作目录聚合 Prompt、会话、工具调用和 Token 用量。应用只在检查和下载更新时访问 GitHub，不会把历史上传到任何服务。
+Coding Agent History Viewer 是一个 Tauri 桌面应用。它在本机扫描 Claude Code、OpenAI Codex、Antigravity（Antigravity CLI 及它接替的 Gemini CLI）、Grok Build（原 Cursor：Grok Build TUI、Grok CLI、桌面应用及旧版 Cursor CLI）与 DeepSeek Harness（`dsh`）的历史记录，按工作目录聚合 Prompt、会话、工具调用和 Token 用量。应用只在检查和下载更新时访问 GitHub，不会把历史上传到任何服务。
 
 ## 功能
 
-- 在概览顶部按 **Claude Code / Codex / Antigravity / Grok Build / 全部** 筛选，默认选择“全部”并在本机持久化选择。
+- 在概览顶部按 **Claude Code / Codex / Antigravity / Grok Build / DeepSeek Harness / 全部** 筛选，默认选择“全部”并在本机持久化选择。
+- **Token 用量页**：侧栏「Token 用量」参照 ccusage，按日、按周（周一起）、按月或按 Harness 汇总模型调用的 Token 与估算成本。Harness 可多选（都不选即全部），另可选日期范围、文件夹与模型；每个 Harness 一张合计卡片，按 Harness 堆叠的柱状图，明细表列出调用次数、非缓存输入、输出、缓存写、缓存读、总 Token 与成本，可按模型拆分。数字与概览用同一套去重后的调用和价格。设计决定见 [Agent Note：Token 用量页](.agents/notes/proposed/2026-12-09-token-usage-report.md)。
+- **选择显示的来源**：设置里的「显示的来源」可以关闭不需要的来源。关闭的来源不再扫描，也不出现在来源筛选、来源标识、「全部」统计、文件夹列表、搜索、导出与 Token 用量页里；重新打开后从索引缓存恢复。至少保留一个来源。设计决定见 [Agent Note：在设置中停用来源](.agents/notes/proposed/2026-12-09-hidden-sources.md)。
 - 按工作目录浏览项目、Prompt 和会话；“全部”模式下相同 `cwd` 合并为一个项目。
 - 查看最近 Prompt、全局搜索、文件夹内搜索、完整会话、Markdown、工具调用和思考内容。
 - **全文搜索会话内容**：除 Prompt 外，还能按需扫描助手回复、思考摘要与工具调用参数，命中可跳转到对话中的具体消息并高亮关键词；不建索引、不落盘。
@@ -29,10 +31,10 @@ Coding Agent History Viewer 是一个 Tauri 桌面应用。它在本机扫描 Cl
 - **对话详情补充**：`<persisted-output>` 标记的超大工具输出可在详情里按需展开完整内容，导出时内联；@ 引用或上传的文件以「附件」折叠块显示；只有 signature、正文为空的思考块不再显示。
 - **统计范围与活跃度日历**：概览支持全部 / 近 7 天 / 近 30 天 / 本月 / 自定义区间，日历热力图补齐没有记录的日期。
 - **概览目录**：概览从上到下是统计数字、活跃度日历与文件夹、时间分布、Token 用量与成本、最近的 Prompt；主区域约 900 px 宽起右侧显示目录，点击跳到对应区块，滚动时高亮当前区块。
-- Prompt、会话和导出内容保留 Claude Code、Codex、Antigravity 或 Grok Build 来源标识。
+- Prompt、会话和导出内容保留 Claude Code、Codex、Antigravity、Grok Build 或 DeepSeek Harness 来源标识。
 - 统计每日活动、小时与星期分布、项目排行、模型、CLI 版本、Token、缓存命中率和估算成本。
 - 按文件 `mtime` 建立增量索引，并行扫描大历史库；JSONL 按行流式解析。索引在后台线程构建并实时显示进度，刷新默认只重解析变化的文件，全量重建放在设置中。
-- 搜索是独立路由，返回键可回到结果列表；记住窗口位置与尺寸；拖动侧栏右边缘可调宽度（220–520 px，会被记住，双击恢复默认），约 430 px 起四个来源与「全部」排成一行，更窄时两列排列、「全部」独占末行；主题可跟随系统。
+- 搜索是独立路由，返回键可回到结果列表；记住窗口位置与尺寸；拖动侧栏右边缘可调宽度（220–520 px，会被记住，双击恢复默认），约 510 px 起显示的来源与「全部」排成一行，更窄时两列排列，显示的来源为偶数个时「全部」独占末行；主题可跟随系统。
 - **应用内更新**：启动后和运行期间每个整点自动检查 GitHub 上的新版本（可在设置中关闭），发现后在顶栏提示；点「立即更新」下载、核对签名后安装并重新打开应用。详见[应用内更新](#应用内更新)。
 - 任一产品的数据目录不存在时，仍可正常浏览其他产品的数据。
 
@@ -102,7 +104,18 @@ Grok Build 的数据分在三个根目录，各自可在设置中覆盖：
 | 旧版 Cursor CLI 会话 | `<CURSOR_ROOT>/chats/<工作目录的 md5>/<会话 ID>/store.db` | 完整会话 |
 | Agent 转录 | `<CURSOR_ROOT>/projects/<slug>/agent-transcripts/`、`<GROK_ROOT>/agent-host/projects/<slug>/agent-transcripts/` | 只补数据库里没有的会话 |
 
-设置页会分别显示四种产品的配置值、最终解析路径和存在状态。保存设置后重新建立索引，无需重新编译。旧版仅含 Claude 字段的设置文件会自动按默认值补齐 Codex 配置。
+### DeepSeek Harness
+
+`<DSH_ROOT>` 为设置中的 `dshDataDir` → 环境变量 `DSH_HOME` → `~/.dsh`。
+
+| 数据 | 默认路径 | 用途 |
+|---|---|---|
+| 会话日志 | `<DSH_ROOT>/sessions/--<编码后的工作目录>--/<会话 ID>/session.v4.jsonl.zstd`（关闭压缩时为 `session.v4.jsonl`） | 完整事件流、用量 |
+| 配置档的会话 | `<DSH_ROOT>/profiles/<名称>/sessions/` 下同样的结构 | 配置档单独存放的会话 |
+
+同一会话目录里留有更早格式的文件（`session.jsonl`、`session.v3.jsonl.zstd` 等）时，只读版本号最高的一份。
+
+设置页会分别显示五种产品的配置值、最终解析路径和存在状态；「显示的来源」关闭的来源存为 `hiddenAgents`。保存设置后重新建立索引，无需重新编译。旧版仅含 Claude 字段的设置文件会自动按默认值补齐 Codex 配置。
 
 设置文件位于系统应用配置目录。macOS 默认是：
 
@@ -146,18 +159,28 @@ Grok Build 是 Cursor 改名后的产品家族。会话的「来源」显示 `gr
 - **子代理**：桌面应用按父会话的 `subagentComposerIds` 或子会话的 `subagentInfo.parentComposerId` 认定子代理，Grok CLI 读子代理会话 `summary.json` 里的类型与父会话 ID。不单独列为会话和 Prompt，调用并入父会话。
 - **增量索引**：TUI、Grok CLI 与 Cursor CLI 按会话目录里各文件的修改时间与大小判断变化；桌面应用的 `lastUpdatedAt` 只在用户发消息时更新，所以按每个会话 `composerData` 记录的内容摘要判断，只重解析变化的会话，同一数据库的会话共用一个连接分批读取。
 
+## DeepSeek Harness 格式兼容
+
+DeepSeek Harness 的会话是只追加的事件日志：首行是会话头（`type: "session"`，带会话 ID、工作目录、创建时间与父会话），之后每行一个事件。默认用 zstd 压缩，会话头单独一帧，之后每批追加一帧；应用用纯 Rust 解码器逐帧解压，最后一帧不完整（正在写入）时保留它之前的完整行。会话的「来源」显示 `dsh`；dsh 没有公开的按 ID 恢复会话的参数，所以不提供 Resume 命令。设计决定见 [Agent Note：第五个来源 DeepSeek Harness](.agents/notes/proposed/2026-12-09-deepseek-harness-source.md)。
+
+- **Prompt**：`source.kind` 为 `user`（用户输入）或 `schedule`（用户设定的定时输入）的 `user/message`。其余是注入的上下文，不显示；子代理发回的报告显示为 `subagent` 工具结果。没有单独的 Prompt 历史文件。
+- **调用**：每条 `assistant/message` 是一次模型调用，含回复、推理、工具调用（参数从 JSON 字符串还原）、模型与用量；`tool/result` 按 `toolCallId` 与调用配对。重试过的调用（`assistant/attempt` 后跟 `llm/retry-started`）用量另计一次。模型取消息自带的，没有时取最近的 `request/context` 或 `request/header`，推理档位也从后者读取。
+- **fork**：复制进来的历史到 `session/end-seed`（`inherited: true`）为止，这些 Prompt 与调用属于原会话，在 fork 的用量明细里灰显。
+- **子代理**：会话头为 `origin: subagent` 或 `side` 且带 `parentSession` 的会话不单独列为会话和 Prompt，调用逐级并入根会话。
+- **增量索引**：按会话日志的修改时间与大小判断变化。
+
 ## 统一模型与筛选口径
 
 公共领域模型使用：
 
-- `agent`: `claude | codex | antigravity | grok`
+- `agent`: `claude | codex | antigravity | grok | deepseek`
 - `origin`: `history | conversation | both`
 
 `origin` 只描述 Prompt 来自输入历史、会话文件或两者，不再与产品来源混用。Prompt、项目、会话、消息、用量和缓存记录均保留 `agent`。稳定 ID、会话映射、路由、去重键和缓存键都包含 `agent`，因此两个产品即使出现相同 `session_id` 也不会冲突；跨产品的相同文本不会互相去重。
 
 “全部”筛选满足以下恒等关系：
 
-- Prompt 数、会话数和每个归一化 Token 分项等于四个产品之和。
+- Prompt 数、会话数和每个归一化 Token 分项等于显示的各产品之和；设置里关闭的来源不扫描，不计入任何统计。
 - 项目数等于各产品 `cwd` 路径的并集大小，不是项目数简单相加。
 - 相同 `cwd` 的项目在导航中合并，但其 Prompt 和会话仍保留 `agent`。
 
@@ -242,6 +265,16 @@ reasoningOutput = reasoningTokens
 - **缓存**：按前缀缓存推断。每次调用里上一次调用已有的部分记为缓存读，新增部分记为缓存写（模型有缓存写价时）或非缓存输入；与上一次调用相隔超过 5 分钟的整段按未命中。
 - **误差**：估算看不到服务端注入的内容与被隐藏的思考，单个会话可能差几倍；记录了上下文大小的会话误差较小。
 
+DeepSeek Harness 的 `usage` 各项互不包含：`inputTokens` 只是未命中缓存的输入，缓存读写单独记录，`outputTokens` 已含推理：
+
+```text
+uncachedInput = inputTokens
+cacheRead = cacheReadTokens
+cacheCreation = cacheWriteTokens
+output = outputTokens
+reasoningOutput = reasoningTokens
+```
+
 Codex 的 `input_tokens` 已包含 `cached_input_tokens`，所以不能再把两者作为两个完整输入量相加。fork、resume 或派生会话（含子代理）可能复制历史 Token 事件，复制时 Codex 会重写每行的时间戳；索引使用不依赖文件路径、新会话 ID 和行时间戳的稳定事件指纹跨文件去重（turn id + 累计用量 + 本次用量，旧记录缺这些字段时退回行时间戳）。
 
 缓存命中率为：
@@ -270,17 +303,19 @@ Claude 缓存写按 5 分钟档（输入价 ×1.25）与 1 小时档（输入价
 
 Grok Build 有记录金额的调用（Grok CLI 1.x）用记录金额；其余按 Grok Build 官方「Models & pricing」页的每百万 Token 价格（输入 / 缓存写 / 缓存读 / 输出，2026-12-03 读取，页面没有日期）估算，覆盖页上的内含模型（Composer、Grok）与当前、旧的第三方模型，模型名先去掉推理档位、thinking 与日期后缀，Fast 调用按页上的 (Fast) 行。页上没有缓存写价的模型，缓存写按输入价计。不计 Teams 的 Token Rate、数据驻留加价与 Max Mode 加价。金额是 API 等价估算，不代表订阅的实际扣费。以下情况按近似价计并标「价格近似」：Auto（`default`）看不出实际模型时按 Composer 2.5 计；Fast 调用遇到页上没有 (Fast) 行的模型时按普通行计。页上没有的模型（旧版 Composer、GPT-5 系列、Qwen3 Max 等）与其他来源的未知模型一样显示“—”。
 
+DeepSeek Harness 调用 DeepSeek 自家模型时按 [DeepSeek API 定价](https://api-docs.deepseek.com/quick_start/pricing)（2026-12-09 读取）估算，一律按高峰（标准）价计，非高峰时段的实际扣费是半价。DeepSeek V4.1 Flash（`deepseek-flash`，以及旧名 `deepseek-v4-flash`、`deepseek-v4.1-flash`）每百万 Token 非缓存输入 / 缓存命中 / 输出为 $0.30 / $0.006 / $1.20，`deepseek-v4-pro` 为 $1.32 / $0.044 / $3.96。DeepSeek 不收缓存写入费，记录里的缓存写按非缓存输入计。经其他服务商调用的 Claude、OpenAI、Gemini 模型用各自的价格表。
+
 ## 增量缓存
 
 索引缓存 schema 为 **v10**（v10 加入 Grok Build 来源与估算、记录金额等用量标记，升级后首次启动会全量重建一次索引）。每条 history/会话文件缓存记录包含 `agent`，缓存键包含产品和文件身份；文件 `mtime` 与长度指纹未变化时复用解析结果，仅重新解析新增或变化的文件。删除文件、路径设置变化或 cache schema 版本变化会使对应缓存失效。Grok Build 的会话目录与桌面应用会话另有指纹，见 [Grok Build 格式兼容](#grok-build-格式兼容)。各产品的扫描均可并行进行。
 
-缓存写在本应用的系统数据目录，不写入 `~/.claude`、`~/.codex` 或 Grok Build 的任何目录。缓存是本地派生数据，可能含解析后的 Prompt、消息摘要和用量；它与原始历史一样应按敏感数据保护。
+缓存写在本应用的系统数据目录，不写入 `~/.claude`、`~/.codex`、Grok Build 或 DeepSeek Harness 的任何目录。缓存是本地派生数据，可能含解析后的 Prompt、消息摘要和用量；它与原始历史一样应按敏感数据保护。
 
 索引在后台线程构建，构建期间界面显示扫描与解析进度，其他查询等待同一次构建完成。顶栏刷新按钮与 ⌘/Ctrl+R 只重解析指纹变化的文件；设置中的“全量重建”忽略缓存重新解析全部文件。重建期间旧索引继续可用。
 
 ## 全文搜索
 
-搜索页的“会话内容”模式不建立任何索引：每次搜索并行流式扫描当前筛选范围内的会话文件，先用大小写不敏感的字节子串预筛原始行，只解析命中的行。覆盖用户消息、助手回复、思考摘要与工具调用参数；工具结果正文（文件内容、命令输出）不参与匹配，developer/system 与 `AGENTS.md` 等注入内容也不会命中。Grok Build 会话的正文在数据库里，按详情页显示的消息逐条匹配，同样覆盖用户消息、回复、思考与工具调用参数。多个关键词需同时出现在同一条消息中。每个会话最多返回 20 条、总计最多 300 条，超出时提示缩小范围。
+搜索页的“会话内容”模式不建立任何索引：每次搜索并行流式扫描当前筛选范围内的会话文件，先用大小写不敏感的字节子串预筛原始行，只解析命中的行。覆盖用户消息、助手回复、思考摘要与工具调用参数；工具结果正文（文件内容、命令输出）不参与匹配，developer/system 与 `AGENTS.md` 等注入内容也不会命中。Grok Build 会话的正文在数据库里、DeepSeek Harness 的日志是压缩的，这两种按详情页显示的消息逐条匹配，同样覆盖用户消息、回复、思考与工具调用参数。多个关键词需同时出现在同一条消息中。每个会话最多返回 20 条、总计最多 300 条，超出时提示缩小范围。
 
 ## 导入 Claude Code 会话
 
@@ -302,7 +337,7 @@ projects/<项目目录名>/<会话ID>/          ← 同名旁挂目录：tool-re
 
 别人用本应用导出的单会话 Markdown（对话详情页的「导出 Markdown」）可以在侧栏「外部会话」里点「导入 Markdown」临时阅读，可一次多选。它们不会成为本机会话。设计决定见 [Agent Note：外部会话](.agents/notes/implemented/2026-10-10-external-markdown-sessions.md)。
 
-- **支持的文件**：单会话导出（标题为「# 对话导出」或「# Conversation Export」），中英文标签都识别，Claude Code、Codex、Antigravity 与 Grok Build 都支持。多文件批量导出里每个会话的文件与单会话导出格式相同，也可以导入；合并成一份的批量导出、index.md、Prompt 导出和搜索结果导出会被拒绝并说明原因。
+- **支持的文件**：单会话导出（标题为「# 对话导出」或「# Conversation Export」），中英文标签都识别，Claude Code、Codex、Antigravity、Grok Build 与 DeepSeek Harness 都支持。多文件批量导出里每个会话的文件与单会话导出格式相同，也可以导入；合并成一份的批量导出、index.md、Prompt 导出和搜索结果导出会被拒绝并说明原因。
 - **详细版与简洁版**：按产品 + 会话 ID 合并为一条。含思考、工具调用、工具结果或附件的文件算详细版，其余算简洁版；同一版本再次导入时替换旧的。「完整」显示详细版；「只看对话」显示简洁版，没有简洁版时由详细版去掉思考、工具调用、工具结果与附件得到，规则与导出时不勾选「包含工具调用与思考过程」相同。只导入了简洁版时只能看对话。
 - **还原程度**：消息按文件里的分钟级时间原样显示；同一条消息里的多个文本块合并为一段；工具调用参数按 JSON 还原，按语义展示；工具结果标出所属工具（旧版导出按调用顺序推断）；工具结果与附件保留导出时的全文，不套用本机会话的展示截断。导出里没有逐次调用的用量，所以不显示 Token 用量明细面板，只显示文件头里的 Token 总量与估算成本。
 - **临时与保留**：导入的会话默认只在内存里，关闭应用即消失。点「保留」把原始 Markdown 复制到应用数据目录的 `external_sessions/<产品>-<会话ID>/`，下次启动自动载入；已保留的会话再导入新版本时同步写入。「删除」移除该条目，已保留的会同时删除这个目录。
@@ -329,6 +364,7 @@ Claude Code 会把超大的工具输出写到 `projects/<目录名>/<会话ID>/t
 - 不把 Codex 私有 SQLite 表作为主要数据源。
 - 不读取 Antigravity 的凭据、SQLite 与 protobuf 文件，不写入 `~/.gemini`。
 - Grok Build 的 SQLite（`session.sqlite`、`state.vscdb`、`store.db`）只以只读方式打开，只读会话正文用到的键；不读登录凭据，不访问 Grok Build 的账户接口，不写入 `~/.grok`、`~/.cursor` 或桌面应用数据目录。
+- DeepSeek Harness 只读会话日志，不读 `session.lock`、配置与凭据，不写入 `~/.dsh`。
 - 不上传、不遥测历史内容。联网只用于检查和下载更新：只请求本仓库 GitHub Release 上的版本清单和更新包，请求里不带任何历史内容；自动检查可在设置中关闭。
 - 不修改或删除 `~/.codex` 及自定义 Codex 目录中的任何内容；对 `~/.claude` 唯一的写入是用户主动确认的会话导入，且只写 `projects/<目录名>/` 之下的会话文件，只覆盖同名文件，绝不删除。
 - 应用只写自身设置、索引缓存、窗口位置状态、用户主动导出的 Markdown 文件、用户主动导入的会话文件、用户选择保留的外部会话 Markdown（应用数据目录内），以及用户确认安装更新时替换应用自身；全文搜索按需读取会话文件，不写任何索引。
@@ -354,7 +390,7 @@ pnpm exec tsc --noEmit
 pnpm build
 ```
 
-`cargo test` 包含完全合成的 Claude、Codex、Antigravity 与 Grok Build fixture/golden 数据（Grok Build 的数据库在测试里临时生成），不应加入任何真实 Prompt、私人绝对路径、凭据或真实缓存。真实数据验收只做只读冒烟检查，不在日志或报告中输出内容。
+`cargo test` 包含完全合成的 Claude、Codex、Antigravity、Grok Build 与 DeepSeek Harness fixture/golden 数据（Grok Build 的数据库与 DeepSeek Harness 的压缩日志在测试里临时生成），不应加入任何真实 Prompt、私人绝对路径、凭据或真实缓存。真实数据验收只做只读冒烟检查，不在日志或报告中输出内容。
 
 ## 许可证
 

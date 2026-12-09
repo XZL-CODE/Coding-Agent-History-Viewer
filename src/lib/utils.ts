@@ -6,7 +6,13 @@ import { getCurrentLang, translate } from "@/i18n";
 import type { Agent, CallTokenFields, TokenUsageFields } from "./types";
 
 /** 全部来源，也是筛选按钮的顺序 */
-export const AGENTS: readonly Agent[] = ["claude", "codex", "antigravity", "grok"];
+export const AGENTS: readonly Agent[] = [
+  "claude",
+  "codex",
+  "antigravity",
+  "grok",
+  "deepseek",
+];
 
 export function isAgent(value: unknown): value is Agent {
   return AGENTS.includes(value as Agent);

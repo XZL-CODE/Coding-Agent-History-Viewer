@@ -2,9 +2,10 @@
 
 /**
  * antigravity = Antigravity CLI 与它接替的 Gemini CLI，两者都存在 ~/.gemini 下；
- * grok = Grok Build（原 Cursor）：TUI、Grok CLI、桌面应用与旧版 Cursor CLI
+ * grok = Grok Build（原 Cursor）：TUI、Grok CLI、桌面应用与旧版 Cursor CLI；
+ * deepseek = DeepSeek Harness（dsh），会话在 ~/.dsh/sessions 下
  */
-export type Agent = "claude" | "codex" | "antigravity" | "grok";
+export type Agent = "claude" | "codex" | "antigravity" | "grok" | "deepseek";
 export type AgentFilter = Agent | "all";
 export type PromptOrigin = "history" | "conversation" | "both";
 
@@ -338,6 +339,72 @@ export interface AppStats {
   usage: UsageStats;
 }
 
+/* ----------------------------- Token 用量报表 ----------------------------- */
+
+/** 报表的分组方式：按本地日、周（周一起）、月，或每个来源一行 */
+export type UsagePeriod = "day" | "week" | "month" | "agent";
+
+export interface UsageReportQuery {
+  /** 空为全部已启用的来源 */
+  agents: Agent[];
+  /** 本地日期 YYYY-MM-DD，含当天 */
+  startDate: string | null;
+  endDate: string | null;
+  /** 调用所在的工作目录 */
+  project: string | null;
+  model: string | null;
+  period: UsagePeriod;
+}
+
+/** 一组调用的 Token 与成本合计 */
+export interface UsageTotals extends CallTokenFields, UsageQualityFields {
+  totalTokensIncludingCache: number;
+  /** 只计已知定价模型 */
+  estCostUsd: number;
+  unknownModelTokens: number;
+  /** 模型调用次数 */
+  messages: number;
+}
+
+/** 一行里某个来源的份额；带 model 时是某个来源下某个模型的份额 */
+export interface UsageSlice extends UsageTotals {
+  agent: Agent;
+  model?: string;
+}
+
+export interface UsageReportRow extends UsageTotals {
+  /** YYYY-MM-DD（日，或一周的周一）、YYYY-MM，或来源 id */
+  key: string;
+  /** 按 Token 从多到少 */
+  byAgent: UsageSlice[];
+  /** 每个来源下每个模型一项，按 Token 从多到少 */
+  byModel: UsageSlice[];
+}
+
+export interface UsageProjectOption {
+  path: string;
+  name: string;
+  totalTokens: number;
+}
+
+export interface UsageModelOption {
+  model: string;
+  agents: Agent[];
+  totalTokens: number;
+}
+
+export interface UsageReport {
+  totals: UsageTotals;
+  /** 时间旧的在前；按来源分组时 Token 多的在前 */
+  rows: UsageReportRow[];
+  /** 筛选后有调用的来源，Token 多的在前 */
+  byAgent: UsageSlice[];
+  /** 来源与日期筛选下有调用的工作目录（不受目录筛选影响） */
+  projects: UsageProjectOption[];
+  /** 来源、日期与目录筛选下有调用的模型（不受模型筛选影响） */
+  models: UsageModelOption[];
+}
+
 export interface IndexMeta {
   builtAt: number;
   fromCache: boolean;
@@ -577,6 +644,10 @@ export interface SettingsInput {
   cursorDataDir: string;
   /** 桌面应用的数据目录（仍名为 Cursor），留空为系统应用数据目录下的 Cursor */
   cursorAppDataDir: string;
+  /** DeepSeek Harness 的根目录，留空为 DSH_HOME，再为 ~/.dsh */
+  dshDataDir: string;
+  /** 用户停用的来源：不扫描，也不出现在任何筛选、统计与搜索里；空为全部显示 */
+  hiddenAgents: Agent[];
   historyFile: string;
   projectsDir: string;
   sessionsDir: string;
@@ -627,11 +698,21 @@ export interface ResolvedGrokPaths {
   desktopDbExists: boolean;
 }
 
+export interface ResolvedDeepSeekPaths {
+  /** ~/.dsh */
+  root: string;
+  /** sessions：每个工作目录一个目录，其下每个会话一个目录 */
+  sessions: string;
+  rootExists: boolean;
+  sessionsExists: boolean;
+}
+
 export interface ResolvedPaths {
   claude: ResolvedClaudePaths;
   codex: ResolvedCodexPaths;
   gemini: ResolvedGeminiPaths;
   grok: ResolvedGrokPaths;
+  deepseek: ResolvedDeepSeekPaths;
 }
 
 export interface SettingsView extends SettingsInput {

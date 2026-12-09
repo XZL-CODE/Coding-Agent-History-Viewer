@@ -335,6 +335,7 @@ export function TokenStats({
     codex: t("costNoteCodex"),
     antigravity: t("costNoteAntigravity"),
     grok: t("costNoteGrok"),
+    deepseek: t("costNoteDeepSeek"),
   }[agentFilter];
   // 合计里有本机估算的 Token 时，在合计旁标出
   const estimatedSuffix =

@@ -35,6 +35,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 # 旧版 Cursor CLI 按工作目录的 MD5 命名会话目录
 md-5 = "0.10"
+# DeepSeek Harness 的会话日志是 zstd 压缩的 JSONL（每批追加一个帧）；纯 Rust 实现，免去 C 依赖
+ruzstd = "0.9"
 
 [profile.release]
 opt-level = "s"

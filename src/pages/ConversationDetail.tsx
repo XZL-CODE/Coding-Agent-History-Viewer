@@ -40,7 +40,7 @@ const EMPTY_MESSAGES: ChatMessage[] = [];
 
 /**
  * 在终端中继续该会话的命令；Antigravity 与 Grok Build 来源按写入它的程序区分。
- * Grok Build 桌面应用的会话没有命令，返回 null。
+ * Grok Build 桌面应用与 DeepSeek Harness（没有公开的按 id 恢复参数）的会话没有命令，返回 null。
  */
 function resumeCommandFor(
   agent: Agent,
@@ -57,6 +57,8 @@ function resumeCommandFor(
     case "grok":
       if (source === "grok-tui" || source === "grok-cli") return `grok --resume ${sessionId}`;
       if (source === "cursor-cli") return `cursor-agent --resume ${sessionId}`;
+      return null;
+    case "deepseek":
       return null;
     default:
       return `claude --resume ${sessionId}`;

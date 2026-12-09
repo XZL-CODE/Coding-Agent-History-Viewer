@@ -7,7 +7,7 @@ use cc_history_viewer_lib::grok_parser;
 use cc_history_viewer_lib::indexer;
 use cc_history_viewer_lib::models::{Agent, AgentFilter, PromptOrigin, SessionSummary};
 use cc_history_viewer_lib::state::{
-    ClaudeDataPaths, CodexDataPaths, DataPaths, GeminiDataPaths, GrokDataPaths,
+    ClaudeDataPaths, CodexDataPaths, DataPaths, DeepSeekDataPaths, GeminiDataPaths, GrokDataPaths,
 };
 use cc_history_viewer_lib::usage_detail;
 use rusqlite::{params, Connection};
@@ -545,6 +545,8 @@ impl Tree {
             },
             gemini: GeminiDataPaths::under(missing.join("gemini")),
             grok: GrokDataPaths::under(grok, vec![cursor], app),
+            deepseek: DeepSeekDataPaths::under(missing.join("dsh")),
+            hidden_agents: Vec::new(),
         };
         Self { root, paths }
     }

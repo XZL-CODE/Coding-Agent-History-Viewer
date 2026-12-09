@@ -1,6 +1,6 @@
 // 基于 TanStack Query 的数据请求 hooks。
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import {
   keepPreviousData,
   useQuery,
@@ -14,7 +14,9 @@ import type {
   ExternalSessionList,
   ExternalView,
   SortMode,
+  UsageReportQuery,
 } from "@/lib/types";
+import { AGENTS } from "@/lib/utils";
 import type { ResolvedRange } from "@/lib/statsRange";
 import { useDebounce } from "./useDebounce";
 
@@ -55,6 +57,40 @@ export function useSettings(enabled = true) {
     queryFn: api.getSettings,
     enabled,
     staleTime: 0,
+  });
+}
+
+/**
+ * 设置里没有停用的来源，按固定顺序。设置读取前或读取失败时视为全部启用；
+ * 与后端一致，全部停用等于不停用。
+ */
+export function useEnabledAgents(): Agent[] {
+  // 与 useSettings 共用缓存；保存设置后 invalidateQueries 会重新读取，这里不随挂载重复请求
+  const { data } = useQuery({
+    queryKey: ["settings"],
+    queryFn: api.getSettings,
+    staleTime: Infinity,
+  });
+  const hidden = data?.hiddenAgents;
+  return useMemo(() => {
+    const shown = AGENTS.filter((agent) => !hidden?.includes(agent));
+    return shown.length > 0 ? shown : [...AGENTS];
+  }, [hidden]);
+}
+
+/** 筛选值指向已停用的来源时按「全部」处理；重新启用后恢复原来的选择 */
+export function useShownAgentFilter(filter: AgentFilter): AgentFilter {
+  const enabled = useEnabledAgents();
+  return filter === "all" || enabled.includes(filter) ? filter : "all";
+}
+
+/** Token 用量报表；切换筛选时保留上一份数据而不是闪成骨架屏。 */
+export function useUsageReport(query: UsageReportQuery) {
+  return useQuery({
+    queryKey: ["usage-report", query],
+    queryFn: () => api.getUsageReport(query),
+    staleTime: FIVE_MIN,
+    placeholderData: keepPreviousData,
   });
 }
 

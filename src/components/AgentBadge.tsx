@@ -1,26 +1,38 @@
 import { Layers3 } from "lucide-react";
 import type { Agent, AgentFilter } from "@/lib/types";
 import { useT, type DictKey } from "@/i18n";
-import { AGENTS, cn } from "@/lib/utils";
+import { useEnabledAgents } from "@/hooks/queries";
+import { cn } from "@/lib/utils";
 import { Badge } from "./ui";
 
-const AGENT_LABEL: Record<Agent, DictKey> = {
+export const AGENT_LABEL: Record<Agent, DictKey> = {
   claude: "agentClaude",
   codex: "agentCodex",
   antigravity: "agentAntigravity",
   grok: "agentGrok",
+  deepseek: "agentDeepSeek",
 };
 const AGENT_TONE = {
   claude: "warning",
   codex: "success",
   antigravity: "info",
   grok: "grok",
+  deepseek: "deepseek",
 } as const satisfies Record<Agent, string>;
-const AGENT_DOT: Record<Agent, string> = {
+export const AGENT_DOT: Record<Agent, string> = {
   claude: "bg-warning",
   codex: "bg-success",
   antigravity: "bg-info",
   grok: "bg-grok",
+  deepseek: "bg-deepseek",
+};
+/** 图表里各来源的填充色，与徽章同色 */
+export const AGENT_COLOR: Record<Agent, string> = {
+  claude: "var(--warning)",
+  codex: "var(--success)",
+  antigravity: "var(--info)",
+  grok: "var(--grok)",
+  deepseek: "var(--deepseek)",
 };
 
 export function AgentBadge({
@@ -39,8 +51,6 @@ export function AgentBadge({
   );
 }
 
-const OPTIONS: AgentFilter[] = [...AGENTS, "all"];
-
 export function AgentFilterControl({
   value,
   onChange,
@@ -55,6 +65,8 @@ export function AgentFilterControl({
   ariaLabel?: string;
 }) {
   const t = useT();
+  // 只列设置里没有停用的来源
+  const options: AgentFilter[] = [...useEnabledAgents(), "all"];
   return (
     <div
       className={cn(
@@ -65,10 +77,15 @@ export function AgentFilterControl({
       aria-label={ariaLabel ?? t("agentFilterLabel")}
       data-agent-filter={ariaLabel ?? t("agentFilterLabel")}
     >
-      {OPTIONS.map((option) => {
+      {options.map((option) => {
         const fullLabel = option === "all" ? t("agentAll") : t(AGENT_LABEL[option]);
-        const label =
-          compact && option === "claude" ? t("agentClaudeShort") : fullLabel;
+        const shortLabel =
+          option === "claude"
+            ? t("agentClaudeShort")
+            : option === "deepseek"
+              ? t("agentDeepSeekShort")
+              : fullLabel;
+        const label = compact ? shortLabel : fullLabel;
 
         return (
           <button

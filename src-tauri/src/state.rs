@@ -2,7 +2,7 @@
 
 use crate::external::ExternalStore;
 use crate::indexer::AppIndex;
-use crate::models::SettingsInput;
+use crate::models::{Agent, SettingsInput};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -130,12 +130,39 @@ impl GrokDataPaths {
     }
 }
 
+/// The DeepSeek Harness source: `dsh` session logs under `~/.dsh`.
+#[derive(Debug, Clone)]
+pub struct DeepSeekDataPaths {
+    pub root: PathBuf,
+    /// `sessions/<project dir>/<session dir>/session*.jsonl[.zstd]`.
+    pub sessions: PathBuf,
+}
+
+impl DeepSeekDataPaths {
+    pub fn under(root: PathBuf) -> Self {
+        Self {
+            sessions: root.join("sessions"),
+            root,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DataPaths {
     pub claude: ClaudeDataPaths,
     pub codex: CodexDataPaths,
     pub gemini: GeminiDataPaths,
     pub grok: GrokDataPaths,
+    pub deepseek: DeepSeekDataPaths,
+    /// Sources the user turned off in settings; the index does not scan them.
+    pub hidden_agents: Vec<Agent>,
+}
+
+impl DataPaths {
+    /// Whether the index scans this source.
+    pub fn shows(&self, agent: Agent) -> bool {
+        !self.hidden_agents.contains(&agent)
+    }
 }
 
 /// Environment the data roots default from; [`resolve_from_settings`] reads the real one.
@@ -143,6 +170,7 @@ pub struct DataPaths {
 pub struct DataRootEnv {
     pub codex_home: Option<OsString>,
     pub grok_home: Option<OsString>,
+    pub dsh_home: Option<OsString>,
     pub home: Option<PathBuf>,
     /// The system's application data directory (`~/Library/Application Support`, `%APPDATA%`,
     /// `$XDG_CONFIG_HOME` or `~/.config`).
@@ -214,6 +242,7 @@ pub fn resolve_from_settings_with(
         &DataRootEnv {
             codex_home,
             grok_home: None,
+            dsh_home: None,
             config_dir: home.as_ref().map(|home| home.join(".config")),
             home,
         },
@@ -294,6 +323,16 @@ pub fn resolve_from_settings_env(
             })?
     };
 
+    let dsh_root = if !settings.dsh_data_dir.trim().is_empty() {
+        PathBuf::from(settings.dsh_data_dir.trim())
+    } else if let Some(path) = env.dsh_home.clone().filter(|path| !path.is_empty()) {
+        PathBuf::from(path)
+    } else {
+        home.as_ref()
+            .map(|path| path.join(".dsh"))
+            .ok_or_else(|| "Unable to locate ~/.dsh; configure dshDataDir.".to_string())?
+    };
+
     Ok(DataPaths {
         claude: ClaudeDataPaths {
             root: claude_root.clone(),
@@ -309,7 +348,23 @@ pub fn resolve_from_settings_env(
         },
         gemini: GeminiDataPaths::under(gemini_root),
         grok: GrokDataPaths::under(grok_root, cursor_roots, desktop_root),
+        deepseek: DeepSeekDataPaths::under(dsh_root),
+        hidden_agents: visible_hidden_agents(&settings.hidden_agents),
     })
+}
+
+/// The hidden list as the index applies it: hiding every source would leave nothing to show, so
+/// that case shows them all.
+pub fn visible_hidden_agents(hidden: &[Agent]) -> Vec<Agent> {
+    if Agent::ALL.iter().all(|agent| hidden.contains(agent)) {
+        return Vec::new();
+    }
+    let mut hidden: Vec<Agent> = Agent::ALL
+        .into_iter()
+        .filter(|agent| hidden.contains(agent))
+        .collect();
+    hidden.dedup();
+    hidden
 }
 
 pub fn resolve_from_settings(settings: &SettingsInput) -> Result<DataPaths, String> {
@@ -318,6 +373,7 @@ pub fn resolve_from_settings(settings: &SettingsInput) -> Result<DataPaths, Stri
         &DataRootEnv {
             codex_home: std::env::var_os("CODEX_HOME"),
             grok_home: std::env::var_os("GROK_HOME"),
+            dsh_home: std::env::var_os("DSH_HOME"),
             home: dirs::home_dir(),
             config_dir: dirs::config_dir(),
         },
@@ -398,6 +454,7 @@ mod tests {
         let env = DataRootEnv {
             codex_home: None,
             grok_home: Some(OsString::from("/synthetic/env-grok")),
+            dsh_home: None,
             home: Some(PathBuf::from("/synthetic/home")),
             config_dir: Some(PathBuf::from("/synthetic/appdata")),
         };
@@ -448,5 +505,74 @@ mod tests {
             explicit.grok.desktop_root,
             PathBuf::from("/synthetic/setting-app")
         );
+    }
+
+    #[test]
+    fn dsh_root_follows_setting_then_env_then_home() {
+        let mut settings = SettingsInput::default();
+        let env = DataRootEnv {
+            dsh_home: Some(OsString::from("/synthetic/env-dsh")),
+            home: Some(PathBuf::from("/synthetic/home")),
+            config_dir: Some(PathBuf::from("/synthetic/appdata")),
+            ..DataRootEnv::default()
+        };
+        let from_env = resolve_from_settings_env(&settings, &env).unwrap();
+        assert_eq!(
+            from_env.deepseek.sessions,
+            PathBuf::from("/synthetic/env-dsh/sessions")
+        );
+        let from_home = resolve_from_settings_env(
+            &settings,
+            &DataRootEnv {
+                dsh_home: None,
+                ..env.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            from_home.deepseek.root,
+            PathBuf::from("/synthetic/home/.dsh")
+        );
+        settings.dsh_data_dir = "/synthetic/setting-dsh".to_string();
+        let explicit = resolve_from_settings_env(&settings, &env).unwrap();
+        assert_eq!(
+            explicit.deepseek.root,
+            PathBuf::from("/synthetic/setting-dsh")
+        );
+    }
+
+    #[test]
+    fn hidden_agents_are_skipped_unless_every_source_is_hidden() {
+        let env = DataRootEnv {
+            home: Some(PathBuf::from("/synthetic/home")),
+            config_dir: Some(PathBuf::from("/synthetic/appdata")),
+            ..DataRootEnv::default()
+        };
+        let settings = SettingsInput {
+            hidden_agents: vec![Agent::Grok, Agent::Grok, Agent::Claude],
+            ..SettingsInput::default()
+        };
+        let paths = resolve_from_settings_env(&settings, &env).unwrap();
+        assert_eq!(paths.hidden_agents, vec![Agent::Claude, Agent::Grok]);
+        assert!(!paths.shows(Agent::Grok));
+        assert!(paths.shows(Agent::Codex));
+
+        let everything = SettingsInput {
+            hidden_agents: Agent::ALL.to_vec(),
+            ..SettingsInput::default()
+        };
+        let paths = resolve_from_settings_env(&everything, &env).unwrap();
+        assert!(paths.hidden_agents.is_empty());
+        assert!(Agent::ALL.iter().all(|agent| paths.shows(*agent)));
+    }
+
+    #[test]
+    fn unknown_hidden_agents_do_not_discard_the_other_settings() {
+        let settings: SettingsInput = serde_json::from_str(
+            r#"{"codexDataDir":"/synthetic/codex","hiddenAgents":["grok","someday"]}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.codex_data_dir, "/synthetic/codex");
+        assert_eq!(settings.hidden_agents, vec![Agent::Grok]);
     }
 }
