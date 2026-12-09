@@ -1,7 +1,15 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
-import { Download, FileInput, Folder, Home, Search, X } from "lucide-react";
-import { useProjects } from "@/hooks/queries";
+import {
+  BarChart3,
+  Download,
+  FileInput,
+  Folder,
+  Home,
+  Search,
+  X,
+} from "lucide-react";
+import { useEnabledAgents, useProjects } from "@/hooks/queries";
 import { useStore } from "@/store";
 import { useT } from "@/i18n";
 import { cn, encodePath, formatNumber } from "@/lib/utils";
@@ -52,6 +60,7 @@ export function Sidebar() {
   const { sidebarAgentFilter, setSidebarAgentFilter, setProjectAgentFilter } =
     useStore();
   const { data: projects, isLoading } = useProjects(sidebarAgentFilter);
+  const enabledAgents = useEnabledAgents();
   const t = useT();
   const [filter, setFilter] = useState("");
 
@@ -72,6 +81,9 @@ export function Sidebar() {
         <NavigationItem to="/" end icon={<Home size={16} />}>
           {t("navHome")}
         </NavigationItem>
+        <NavigationItem to="/usage" icon={<BarChart3 size={16} />}>
+          {t("navUsage")}
+        </NavigationItem>
         <NavigationItem to="/external" icon={<FileInput size={16} />}>
           {t("navExternal")}
         </NavigationItem>
@@ -81,7 +93,10 @@ export function Sidebar() {
       </nav>
 
       <div className="grid shrink-0 gap-2.5 px-2.5 pb-2.5">
-        {/* 侧栏拖宽到放得下时，四个来源与「全部」排成一行；默认宽度下两列，「全部」独占末行 */}
+        {/*
+          侧栏拖宽到放得下时，来源与「全部」排成一行；默认宽度下两列。启用的来源为偶数个时
+          「全部」独占末行，奇数个时补在最后一个来源旁边
+        */}
         <div className="@container grid gap-1.5">
           <span className="px-0.5 text-[11px] font-medium text-muted">
             {t("sidebarAgentSource")}
@@ -91,7 +106,10 @@ export function Sidebar() {
             onChange={setSidebarAgentFilter}
             compact
             ariaLabel={t("sidebarAgentSource")}
-            className="grid w-full grid-cols-2 gap-0.5 @min-[400px]:flex [&>button]:px-2 [&>button:last-child]:col-span-2 @min-[400px]:[&>button]:flex-auto"
+            className={cn(
+              "grid w-full grid-cols-2 gap-0.5 @min-[480px]:flex [&>button]:px-2 @min-[480px]:[&>button]:flex-auto",
+              enabledAgents.length % 2 === 0 && "[&>button:last-child]:col-span-2"
+            )}
           />
         </div>
 

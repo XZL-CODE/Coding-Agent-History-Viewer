@@ -28,6 +28,8 @@ export const en: Record<keyof typeof zh, string> = {
   agentCodex: "Codex",
   agentAntigravity: "Antigravity",
   agentGrok: "Grok Build",
+  agentDeepSeek: "DeepSeek Harness",
+  agentDeepSeekShort: "DeepSeek",
   agentAll: "All",
   agentFilterLabel: "Coding Agent data scope",
   overviewAgentSource: "Overview source",
@@ -92,6 +94,7 @@ export const en: Record<keyof typeof zh, string> = {
 
   /* ----------------------------- 侧栏 Sidebar ----------------------------- */
   navHome: "Home · Overview",
+  navUsage: "Token usage",
   navExternal: "External sessions",
   navExport: "Export prompts",
   filterFoldersPlaceholder: "Filter folders…",
@@ -201,6 +204,8 @@ export const en: Record<keyof typeof zh, string> = {
     "Estimated from Gemini and Claude API list prices; this is not actual Google AI subscription spend. Models without known pricing, such as GPT-OSS, are excluded",
   costNoteGrok:
     "Estimated from the API prices on the Grok Build pricing page; this is not actual subscription spend. Grok CLI uses its recorded amounts; sessions that record no usage are estimated from the conversation",
+  costNoteDeepSeek:
+    "Estimated from DeepSeek's API list prices, always at the peak (standard) rate; off-peak calls actually cost less. Cache writes are priced as uncached input",
   unknownModelNote:
     "{value} tokens from models without known pricing are excluded from cost",
   estimatedTokensNote:
@@ -232,6 +237,38 @@ export const en: Record<keyof typeof zh, string> = {
   totalTokensCol: "Total tokens",
   estCostCol: "Est. cost",
   tokenTotalSuffix: "{value} total tokens",
+
+  /* ----------------------------- Token 用量页 Usage ----------------------------- */
+  usagePageTitle: "Token usage",
+  usagePageSubtitle:
+    "Tokens and estimated cost of model calls by harness, date, folder and model",
+  usageHarnessLabel: "Harness",
+  usageHarnessHint: "Pick any number; none means all",
+  usageFolderLabel: "Folder",
+  usageModelLabel: "Model",
+  usageAllModels: "All models",
+  usagePeriodLabel: "Group by",
+  usagePeriodDay: "Day",
+  usagePeriodWeek: "Week",
+  usagePeriodMonth: "Month",
+  usagePeriodAgent: "Harness",
+  usageTotalCard: "Total",
+  usageCallsLine: "{count} calls",
+  usageShareLine: "{value} of total",
+  usageChartTitle: "Tokens by harness",
+  usageChartSub: "Total tokens (incl. cache), stacked by harness",
+  usageTableTitle: "Details",
+  usageColDay: "Date",
+  usageColWeek: "Week (from Monday)",
+  usageColMonth: "Month",
+  usageColHarness: "Harness",
+  usageColModels: "Models",
+  usageColCalls: "Calls",
+  usageSplitModels: "Split by model",
+  usageTotalRow: "Total",
+  usageEmpty: "No model calls in this range",
+  usageEmptyHint: "Try another date range, harness or folder",
+  usageModelsMore: "+{count} more",
 
   /* ----------------------------- 文件夹页 ProjectPrompts ----------------------------- */
   promptsTab: "Prompts",
@@ -444,6 +481,14 @@ export const en: Record<keyof typeof zh, string> = {
   cursorAppDataDirPlaceholder:
     "Leave empty for Cursor under the system's application data directory",
   grokRootShort: "Grok root",
+  dshDataSource: "DeepSeek Harness",
+  dshDataDirLabel: "DeepSeek Harness data directory",
+  dshDataDirPlaceholder: "Leave empty to use DSH_HOME first, then ~/.dsh",
+  shownSourcesSection: "Shown sources",
+  shownSourcesHint:
+    "Turned-off sources are no longer scanned and leave every source filter, statistic, folder list and search; turning one back on restores it from the cache. Keep at least one.",
+  shownSourcesKeepOne: "Keep at least one source",
+  sourceHiddenTag: "Off",
   cursorRootShort: "Cursor dir",
   desktopDbShort: "Desktop sessions",
   advancedOverrides: "Advanced: per-path overrides",
@@ -460,7 +505,7 @@ export const en: Record<keyof typeof zh, string> = {
   exists: "exists",
   notExists: "missing",
   saveFailed: "Save failed: {error}",
-  savedMessage: "Saved. Data will reload from the new directory.",
+  savedMessage: "Saved. Data will reload with the new settings.",
   configFileLabel: "Config file: {path}",
   save: "Save",
   saving: "Saving…",

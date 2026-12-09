@@ -5,7 +5,7 @@ use cc_history_viewer_lib::content_search;
 use cc_history_viewer_lib::indexer;
 use cc_history_viewer_lib::models::{Agent, AgentFilter, PromptOrigin};
 use cc_history_viewer_lib::state::{
-    ClaudeDataPaths, CodexDataPaths, DataPaths, GeminiDataPaths, GrokDataPaths,
+    ClaudeDataPaths, CodexDataPaths, DataPaths, DeepSeekDataPaths, GeminiDataPaths, GrokDataPaths,
 };
 use cc_history_viewer_lib::{antigravity_parser, usage_detail};
 use serde_json::json;
@@ -42,6 +42,8 @@ fn gemini_only_paths() -> DataPaths {
             vec![missing.join("cursor")],
             missing.join("cursor-app"),
         ),
+        deepseek: DeepSeekDataPaths::under(std::path::PathBuf::from("/synthetic/nonexistent-dsh")),
+        hidden_agents: Vec::new(),
     }
 }
 

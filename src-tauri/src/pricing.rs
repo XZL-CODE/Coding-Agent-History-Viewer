@@ -5,6 +5,7 @@
 //! Anthropic and OpenAI API pricing pages on 2026-12-01, and the Gemini rates against the Gemini
 //! API pricing page on 2026-11-26. Grok Build rates are the Grok Build model price page as of
 //! 2026-12-03 (its API-pool prices; Auto priced as Composer 2.5 and marked approximate).
+//! DeepSeek rates are the DeepSeek API pricing page as of 2026-12-09, always at the peak rate.
 //! Unknown or ambiguous model IDs intentionally return `None`.
 
 use crate::models::{Agent, CostParts, NormalizedUsage};
@@ -126,6 +127,22 @@ const GEMINI_RATES: &[Rate] = &[
     gemini("gemini-4-argon", 4.0, 0.2, 20.0),
     gemini("gemini-4-hydrogen", 1.5, 0.075, 7.5),
     gemini("gemini-3.8-flash", 1.5, 0.15, 7.5),
+];
+
+/// DeepSeek API list prices from <https://api-docs.deepseek.com/quick_start/pricing> (read
+/// 2026-12-09). The page halves every rate off-peak (outside 01:00–04:00 and 06:00–10:00 UTC on
+/// weekdays); every call is priced at the peak, standard rate. DeepSeek bills no cache writes,
+/// so any it reports are billed as input (a cache miss).
+const DEEPSEEK_RATES: &[Rate] = &[
+    rate("deepseek-flash", 0.3, 0.006, 0.3, 1.2),
+    rate("deepseek-v4-pro", 1.32, 0.044, 1.32, 3.96),
+];
+
+/// Retired names the API still serves with DeepSeek-V4.1-Flash at its price.
+const DEEPSEEK_FLASH_ALIASES: &[&str] = &[
+    "deepseek-v4-flash",
+    "deepseek-v4-flash-vision-exp",
+    "deepseek-v4.1-flash",
 ];
 
 /// A Grok Build price row: (model, fast, input, cache write, cache read, output).
@@ -285,6 +302,9 @@ fn lookup(agent: Agent, model: &str) -> Option<Rate> {
     if agent == Agent::Grok {
         return lookup_grok(model).map(|(rate, _)| rate);
     }
+    if agent == Agent::DeepSeek {
+        return lookup_deepseek(model);
+    }
     let rates = match agent {
         Agent::Claude => CLAUDE_RATES,
         _ => CODEX_RATES,
@@ -313,6 +333,40 @@ fn lookup_antigravity(model: &str) -> Option<Rate> {
         .iter()
         .copied()
         .find(|rate| rate.model == model)
+}
+
+/// DeepSeek Harness runs DeepSeek's own models and, through other providers, Claude, OpenAI and
+/// Gemini models: those use their own tables. A `provider/` prefix (OpenRouter-style routes) and
+/// a trailing effort level are ignored.
+fn lookup_deepseek(model: &str) -> Option<Rate> {
+    let lower = model.trim().to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    let name = without_effort_suffix(name);
+    let name = if DEEPSEEK_FLASH_ALIASES.contains(&name) {
+        "deepseek-flash"
+    } else {
+        name
+    };
+    if let Some(rate) = DEEPSEEK_RATES
+        .iter()
+        .copied()
+        .find(|rate| is_snapshot_or_exact(name, rate.model))
+    {
+        return Some(rate);
+    }
+    if name.starts_with("claude-") {
+        return lookup(Agent::Claude, name);
+    }
+    if name.starts_with("gemini-") {
+        return GEMINI_RATES.iter().copied().find(|rate| rate.model == name);
+    }
+    let o_series = name
+        .strip_prefix('o')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    if name.starts_with("gpt-") || o_series {
+        return lookup(Agent::Codex, name);
+    }
+    None
 }
 
 // ----------------------------- Grok Build -----------------------------
@@ -818,5 +872,29 @@ mod tests {
         }
         // Gemini IDs are only priced for Antigravity calls.
         assert!(estimate_cost(Agent::Codex, "gemini-4-neon", usage(100, 0, 0, 100)).is_none());
+    }
+
+    #[test]
+    fn deepseek_models_use_the_peak_list_price() {
+        let call = usage(1_000_000, 1_000_000, 1_000_000, 1_000_000);
+        let cost = |model: &str| estimate_cost(Agent::DeepSeek, model, call).unwrap();
+        // Flash: 0.30 input + 0.006 cache hit + 0.30 cache write (billed as input) + 1.20 output.
+        assert!((cost("deepseek-flash") - 1.806).abs() < 1e-9);
+        assert!((cost("deepseek-v4-flash") - 1.806).abs() < 1e-9);
+        assert!((cost("deepseek/deepseek-flash") - 1.806).abs() < 1e-9);
+        // Pro: 1.32 + 0.044 + 1.32 + 3.96.
+        assert!((cost("deepseek-v4-pro") - 6.644).abs() < 1e-9);
+        assert!(!has_cache_write_rate(Agent::DeepSeek, "deepseek-flash"));
+        // Other providers' models use their own tables.
+        assert_eq!(
+            estimate_cost(Agent::DeepSeek, "claude-sonnet-4-5", call),
+            estimate_cost(Agent::Claude, "claude-sonnet-4-5", call)
+        );
+        assert_eq!(
+            estimate_cost(Agent::DeepSeek, "openai/gpt-5.4", call),
+            estimate_cost(Agent::Codex, "gpt-5.4", call)
+        );
+        assert!(estimate_cost(Agent::DeepSeek, "deepseek-chat", call).is_none());
+        assert!(!is_approximate_price(Agent::DeepSeek, "deepseek-flash"));
     }
 }

@@ -8,7 +8,12 @@ import {
   FolderOpen,
   Terminal,
 } from "lucide-react";
-import { useExportPreview, useProjects, useStats } from "@/hooks/queries";
+import {
+  useExportPreview,
+  useProjects,
+  useShownAgentFilter,
+  useStats,
+} from "@/hooks/queries";
 import { api, errMessage } from "@/lib/api";
 import { useLang, useT, type DictKey } from "@/i18n";
 import {
@@ -50,7 +55,8 @@ const fieldClass =
   "h-9 w-full rounded-lg border border-border bg-surface-2/60 px-3 text-sm text-foreground outline-none transition-colors focus:border-accent focus:bg-surface focus:ring-2 focus:ring-ring/20";
 
 export function Export() {
-  const [agentFilter, setAgentFilter] = useState<AgentFilter>("all");
+  const [chosenAgent, setAgentFilter] = useState<AgentFilter>("all");
+  const agentFilter = useShownAgentFilter(chosenAgent);
   const projectsQ = useProjects(agentFilter);
   const statsQ = useStats(agentFilter);
   const t = useT();

@@ -1,4 +1,5 @@
-// 概览统计的时间范围：预设按「今天」动态解析成 YYYY-MM-DD，自定义区间直接保存。
+// 统计的时间范围：预设按「今天」动态解析成 YYYY-MM-DD，自定义区间直接保存。
+// 概览页与 Token 用量页各存一份。
 
 import { format, startOfMonth, subDays } from "date-fns";
 
@@ -17,6 +18,8 @@ export interface ResolvedRange {
 }
 
 const STORAGE_KEY = "cchv-stats-range";
+/** Token 用量页的范围，与概览页互不影响 */
+export const USAGE_RANGE_KEY = "cchv-usage-range";
 const PRESETS: RangePreset[] = ["all", "7d", "30d", "month", "custom"];
 
 export const DEFAULT_RANGE: StatsRange = { preset: "all", start: null, end: null };
@@ -38,9 +41,9 @@ export function resolveRange(range: StatsRange, today = new Date()): ResolvedRan
   }
 }
 
-export function readStatsRange(): StatsRange {
+export function readStatsRange(key = STORAGE_KEY): StatsRange {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return DEFAULT_RANGE;
     const parsed = JSON.parse(raw) as Partial<StatsRange>;
     const preset = PRESETS.includes(parsed.preset as RangePreset)
@@ -54,9 +57,9 @@ export function readStatsRange(): StatsRange {
   }
 }
 
-export function persistStatsRange(range: StatsRange) {
+export function persistStatsRange(range: StatsRange, key = STORAGE_KEY) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(range));
+    localStorage.setItem(key, JSON.stringify(range));
   } catch {
     /* 忽略持久化失败 */
   }

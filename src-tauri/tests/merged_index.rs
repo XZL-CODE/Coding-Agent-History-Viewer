@@ -5,7 +5,7 @@ use cc_history_viewer_lib::indexer;
 use cc_history_viewer_lib::models::{Agent, AgentFilter, UsageStats};
 use cc_history_viewer_lib::parser;
 use cc_history_viewer_lib::state::{
-    ClaudeDataPaths, CodexDataPaths, DataPaths, GeminiDataPaths, GrokDataPaths,
+    ClaudeDataPaths, CodexDataPaths, DataPaths, DeepSeekDataPaths, GeminiDataPaths, GrokDataPaths,
 };
 use cc_history_viewer_lib::usage_detail;
 use std::fs::{self, OpenOptions};
@@ -104,6 +104,8 @@ impl SyntheticTree {
                 vec![root.join("cursor")],
                 root.join("cursor-app"),
             ),
+            deepseek: DeepSeekDataPaths::under(root.join("dsh")),
+            hidden_agents: Vec::new(),
         };
         let cache = root.join("app-data/index_cache_v5.json");
         Self {
@@ -226,6 +228,8 @@ fn one_or_both_missing_sources_produce_valid_indexes() {
             vec![missing.join("cursor")],
             missing.join("cursor-app"),
         ),
+        deepseek: DeepSeekDataPaths::under(missing.join("dsh")),
+        hidden_agents: Vec::new(),
     };
     let claude_index = indexer::load_or_build(&claude_only, None);
     assert_eq!(claude_index.stats_for(AgentFilter::Claude).total_prompts, 1);
@@ -250,6 +254,8 @@ fn one_or_both_missing_sources_produce_valid_indexes() {
             vec![missing.join("cursor")],
             missing.join("cursor-app"),
         ),
+        deepseek: DeepSeekDataPaths::under(missing.join("dsh")),
+        hidden_agents: Vec::new(),
     };
     let empty = indexer::load_or_build(&no_sources, None);
     assert!(empty.prompts.is_empty());

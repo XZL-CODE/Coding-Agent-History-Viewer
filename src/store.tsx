@@ -17,6 +17,7 @@ import type { DictKey } from "@/i18n";
 import type { AgentFilter, IndexProgress } from "@/lib/types";
 import { isAgent } from "@/lib/utils";
 import type { SearchScope } from "@/lib/search";
+import { useEnabledAgents } from "@/hooks/queries";
 
 export type { SearchScope };
 export type ThemeMode = "light" | "dark" | "system";
@@ -40,7 +41,7 @@ interface Store {
   resolvedTheme: ResolvedTheme;
   setTheme: (mode: ThemeMode) => void;
 
-  /** 概览页的数据范围，默认合并查看，本机持久化。 */
+  /** 概览页的数据范围，默认合并查看，本机持久化。指向已停用的来源时为 all。 */
   agentFilter: AgentFilter;
   setAgentFilter: (agent: AgentFilter) => void;
 
@@ -170,6 +171,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => media?.removeEventListener("change", handler);
   }, []);
 
+  // 已停用的来源不在任何筛选里：保存的选择指向它时按「全部」处理，重新启用后恢复
+  const enabledAgents = useEnabledAgents();
+  const shown = useCallback(
+    (filter: AgentFilter): AgentFilter =>
+      filter === "all" || enabledAgents.includes(filter) ? filter : "all",
+    [enabledAgents]
+  );
+  const shownAgentFilter = shown(agentFilter);
+  const shownSidebarAgentFilter = shown(sidebarAgentFilter);
+  const shownProjectAgentFilter = shown(projectAgentFilter);
+
   const resolvedTheme: ResolvedTheme =
     theme === "system" ? (systemDark ? "dark" : "light") : theme;
 
@@ -294,11 +306,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       theme,
       resolvedTheme,
       setTheme,
-      agentFilter,
+      agentFilter: shownAgentFilter,
       setAgentFilter,
-      sidebarAgentFilter,
+      sidebarAgentFilter: shownSidebarAgentFilter,
       setSidebarAgentFilter,
-      projectAgentFilter,
+      projectAgentFilter: shownProjectAgentFilter,
       setProjectAgentFilter,
       query,
       setQuery,
@@ -325,11 +337,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       theme,
       resolvedTheme,
       setTheme,
-      agentFilter,
+      shownAgentFilter,
       setAgentFilter,
-      sidebarAgentFilter,
+      shownSidebarAgentFilter,
       setSidebarAgentFilter,
-      projectAgentFilter,
+      shownProjectAgentFilter,
       setProjectAgentFilter,
       query,
       setQuery,

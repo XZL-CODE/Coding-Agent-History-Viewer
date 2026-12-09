@@ -12,15 +12,27 @@ pub enum Agent {
     /// Grok Build (formerly Cursor): the TUI and Grok CLI under `~/.grok`, the desktop app's
     /// `state.vscdb`, the old Cursor CLI and the transcripts under `~/.cursor`.
     Grok,
+    /// DeepSeek Harness (`dsh`): zstd-compressed JSONL session logs under `~/.dsh/sessions`.
+    DeepSeek,
 }
 
 impl Agent {
+    /// Every source, in display order.
+    pub const ALL: [Agent; 5] = [
+        Self::Claude,
+        Self::Codex,
+        Self::Antigravity,
+        Self::Grok,
+        Self::DeepSeek,
+    ];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
             Self::Grok => "grok",
+            Self::DeepSeek => "deepseek",
         }
     }
 }
@@ -32,6 +44,7 @@ pub enum AgentFilter {
     Codex,
     Antigravity,
     Grok,
+    DeepSeek,
     #[default]
     All,
 }
@@ -45,7 +58,31 @@ impl AgentFilter {
                     | (Self::Codex, Agent::Codex)
                     | (Self::Antigravity, Agent::Antigravity)
                     | (Self::Grok, Agent::Grok)
+                    | (Self::DeepSeek, Agent::DeepSeek)
             )
+    }
+
+    /// The filter that selects exactly one source.
+    pub const fn only(agent: Agent) -> Self {
+        match agent {
+            Agent::Claude => Self::Claude,
+            Agent::Codex => Self::Codex,
+            Agent::Antigravity => Self::Antigravity,
+            Agent::Grok => Self::Grok,
+            Agent::DeepSeek => Self::DeepSeek,
+        }
+    }
+
+    /// The single source this filter selects; `None` for `All`.
+    pub const fn agent(self) -> Option<Agent> {
+        match self {
+            Self::Claude => Some(Agent::Claude),
+            Self::Codex => Some(Agent::Codex),
+            Self::Antigravity => Some(Agent::Antigravity),
+            Self::Grok => Some(Agent::Grok),
+            Self::DeepSeek => Some(Agent::DeepSeek),
+            Self::All => None,
+        }
     }
 }
 
@@ -652,6 +689,13 @@ pub struct SettingsInput {
     /// The desktop app's data directory (still named `Cursor`); empty means the system's
     /// application data directory.
     pub cursor_app_data_dir: String,
+    /// DeepSeek Harness; empty means `DSH_HOME`, then `~/.dsh`.
+    pub dsh_data_dir: String,
+    /// Sources the user turned off: not scanned, and absent from every filter, statistic and
+    /// search. Empty means every source is shown. Unknown names (a newer version's sources) are
+    /// dropped rather than failing the whole file.
+    #[serde(deserialize_with = "lenient_agents")]
+    pub hidden_agents: Vec<Agent>,
     /// Legacy-compatible optional Claude path overrides.
     pub history_file: String,
     pub projects_dir: String,
@@ -659,6 +703,17 @@ pub struct SettingsInput {
     /// Remembered import mappings: cloud root cwd (for example `/home/user/repo`) to the
     /// local working directory it was imported as. Confirmed on every import.
     pub import_path_mappings: std::collections::BTreeMap<String, String>,
+}
+
+fn lenient_agents<'de, D>(deserializer: D) -> Result<Vec<Agent>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let values = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -674,6 +729,10 @@ pub struct SettingsView {
     pub cursor_data_dir: String,
     #[serde(default)]
     pub cursor_app_data_dir: String,
+    #[serde(default)]
+    pub dsh_data_dir: String,
+    #[serde(default)]
+    pub hidden_agents: Vec<Agent>,
     pub history_file: String,
     pub projects_dir: String,
     pub sessions_dir: String,
@@ -690,6 +749,7 @@ pub struct ResolvedPaths {
     pub codex: ResolvedCodexPaths,
     pub gemini: ResolvedGeminiPaths,
     pub grok: ResolvedGrokPaths,
+    pub deepseek: ResolvedDeepSeekPaths,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -743,6 +803,18 @@ pub struct ResolvedGrokPaths {
     pub grok_root_exists: bool,
     pub cursor_root_exists: bool,
     pub desktop_db_exists: bool,
+}
+
+/// Where the DeepSeek Harness source reads.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedDeepSeekPaths {
+    /// `~/.dsh`.
+    pub root: String,
+    /// `sessions`, one directory per working directory, one per session below it.
+    pub sessions: String,
+    pub root_exists: bool,
+    pub sessions_exists: bool,
 }
 
 // ----------------------------- Token usage -----------------------------
@@ -1018,6 +1090,112 @@ pub struct ProjectUsage {
     pub total_tokens_including_cache: u64,
     pub est_cost_usd: f64,
     pub unknown_model_tokens: u64,
+}
+
+// ----------------------------- Usage report -----------------------------
+
+/// How the usage report groups calls.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UsagePeriod {
+    #[default]
+    Day,
+    /// Weeks start on Monday; the key is that Monday's date.
+    Week,
+    Month,
+    /// One row per source.
+    Agent,
+}
+
+/// Filters of the usage report. Empty `agents` means every source the index scans; dates are
+/// inclusive local `YYYY-MM-DD`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UsageReportQuery {
+    pub agents: Vec<Agent>,
+    pub start_date: Option<String>,
+    pub end_date: Option<String>,
+    /// Working directory of the calls.
+    pub project: Option<String>,
+    /// Model name as recorded.
+    pub model: Option<String>,
+    pub period: UsagePeriod,
+}
+
+/// Token and cost sums of a set of calls.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTotals {
+    pub uncached_input: u64,
+    pub cache_read: u64,
+    pub cache_creation: u64,
+    pub cache_creation_1h: u64,
+    pub output: u64,
+    pub reasoning_output: u64,
+    pub total_tokens_including_cache: u64,
+    /// Known-model API-equivalent cost only.
+    pub est_cost_usd: f64,
+    pub unknown_model_tokens: u64,
+    /// Model calls.
+    pub messages: usize,
+    pub estimated_tokens: u64,
+    pub approx_price_tokens: u64,
+}
+
+/// One source's share of a row, or one model's when `model` is set.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageSlice {
+    pub agent: Agent,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(flatten)]
+    pub totals: UsageTotals,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReportRow {
+    /// `YYYY-MM-DD` (day, or a week's Monday), `YYYY-MM`, or the source id.
+    pub key: String,
+    #[serde(flatten)]
+    pub totals: UsageTotals,
+    /// Sources with calls in this row, most tokens first.
+    pub by_agent: Vec<UsageSlice>,
+    /// One slice per source and model, most tokens first.
+    pub by_model: Vec<UsageSlice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageProjectOption {
+    pub path: String,
+    pub name: String,
+    pub total_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageModelOption {
+    pub model: String,
+    pub agents: Vec<Agent>,
+    pub total_tokens: u64,
+}
+
+/// ccusage-style report: totals, one row per period (or source), and the filter choices that
+/// would still match something.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReport {
+    pub totals: UsageTotals,
+    /// Oldest period first; for `UsagePeriod::Agent`, most tokens first.
+    pub rows: Vec<UsageReportRow>,
+    /// Every source with calls under the filters, most tokens first.
+    pub by_agent: Vec<UsageSlice>,
+    /// Working directories with calls under the source and date filters, most tokens first.
+    pub projects: Vec<UsageProjectOption>,
+    /// Models with calls under the source, date and folder filters, most tokens first.
+    pub models: Vec<UsageModelOption>,
 }
 
 #[cfg(test)]

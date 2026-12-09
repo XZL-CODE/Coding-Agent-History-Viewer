@@ -4,7 +4,9 @@ use crate::models::*;
 use crate::parser::{self, ConvFileResult, RawPrompt, SubagentInfo, UsageEntry};
 use crate::pricing;
 use crate::state::DataPaths;
-use crate::{antigravity_parser, codex_parser, gemini_parser, grok_parser, grok_usage};
+use crate::{
+    antigravity_parser, codex_parser, deepseek_parser, gemini_parser, grok_parser, grok_usage,
+};
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -35,15 +37,10 @@ pub struct AppIndex {
     /// CLI versions seen in Claude `sessions/*.json`, merged into every statistics view.
     pub claude_cli_versions: Vec<String>,
     projects_all: Vec<ProjectInfo>,
-    projects_claude: Vec<ProjectInfo>,
-    projects_codex: Vec<ProjectInfo>,
-    projects_antigravity: Vec<ProjectInfo>,
-    projects_grok: Vec<ProjectInfo>,
+    /// One entry per source in [`Agent::ALL`]; hidden sources are empty.
+    projects_by_agent: HashMap<Agent, Vec<ProjectInfo>>,
     stats_all: AppStats,
-    stats_claude: AppStats,
-    stats_codex: AppStats,
-    stats_antigravity: AppStats,
-    stats_grok: AppStats,
+    stats_by_agent: HashMap<Agent, AppStats>,
     pub source_files: usize,
     pub built_at: i64,
     pub from_cache: bool,
@@ -52,23 +49,17 @@ pub struct AppIndex {
 
 impl AppIndex {
     pub fn projects_for(&self, filter: AgentFilter) -> &[ProjectInfo] {
-        match filter {
-            AgentFilter::Claude => &self.projects_claude,
-            AgentFilter::Codex => &self.projects_codex,
-            AgentFilter::Antigravity => &self.projects_antigravity,
-            AgentFilter::Grok => &self.projects_grok,
-            AgentFilter::All => &self.projects_all,
-        }
+        filter
+            .agent()
+            .and_then(|agent| self.projects_by_agent.get(&agent))
+            .unwrap_or(&self.projects_all)
     }
 
     pub fn stats_for(&self, filter: AgentFilter) -> &AppStats {
-        match filter {
-            AgentFilter::Claude => &self.stats_claude,
-            AgentFilter::Codex => &self.stats_codex,
-            AgentFilter::Antigravity => &self.stats_antigravity,
-            AgentFilter::Grok => &self.stats_grok,
-            AgentFilter::All => &self.stats_all,
-        }
+        filter
+            .agent()
+            .and_then(|agent| self.stats_by_agent.get(&agent))
+            .unwrap_or(&self.stats_all)
     }
 
     /// Every call attributed to one session in `usage_events` order (by timestamp), each with
@@ -309,11 +300,14 @@ fn build(
         (Agent::Codex, paths.codex.history.clone()),
         (Agent::Antigravity, paths.gemini.antigravity_history.clone()),
     ];
-    history_specs.extend(
-        grok_parser::history_files(&paths.grok)
-            .into_iter()
-            .map(|path| (Agent::Grok, path)),
-    );
+    if paths.shows(Agent::Grok) {
+        history_specs.extend(
+            grok_parser::history_files(&paths.grok)
+                .into_iter()
+                .map(|path| (Agent::Grok, path)),
+        );
+    }
+    history_specs.retain(|(agent, _)| paths.shows(*agent));
     let mut histories = HashMap::new();
     let mut history_changed = false;
     for (agent, path) in history_specs {
@@ -334,6 +328,7 @@ fn build(
                     Agent::Codex => codex_parser::parse_history(path),
                     Agent::Antigravity => antigravity_parser::parse_history(path),
                     Agent::Grok => grok_parser::parse_history(path),
+                    Agent::DeepSeek => Vec::new(),
                 }
             }
         };
@@ -381,9 +376,25 @@ fn build(
         );
     }
 
-    let removed_any = !old.files.is_empty() || !old.histories.is_empty();
+    // Hidden sources are not scanned. Their cached records stay in the cache file, so turning a
+    // source back on does not reparse it, but the index leaves them out.
+    let removed_any = old.files.values().any(|record| paths.shows(record.agent))
+        || old
+            .histories
+            .values()
+            .any(|history| paths.shows(history.agent));
+    files.extend(
+        old.files
+            .into_iter()
+            .filter(|(_, record)| !paths.shows(record.agent)),
+    );
+    histories.extend(
+        old.histories
+            .into_iter()
+            .filter(|(_, history)| !paths.shows(history.agent)),
+    );
     let from_cache = !force && !history_changed && reparsed_files == 0 && !removed_any;
-    let cache = CacheV5 {
+    let mut cache = CacheV5 {
         version: CACHE_VERSION,
         histories,
         files,
@@ -393,6 +404,10 @@ fn build(
             write_cache(path, &cache);
         }
     }
+    cache.files.retain(|_, record| paths.shows(record.agent));
+    cache
+        .histories
+        .retain(|_, history| paths.shows(history.agent));
     progress(IndexProgress {
         phase: IndexPhase::Assembling,
         done: reparsed_files,
@@ -454,6 +469,7 @@ fn parse_files_parallel(
                 Agent::Codex => codex_parser::parse_rollout_file(&spec.path),
                 Agent::Antigravity => antigravity_parser::parse_file(&spec.path),
                 Agent::Grok => grok_parser::parse_file(&spec.path),
+                Agent::DeepSeek => deepseek_parser::parse_file(&spec.path),
             };
             report(1);
             result.map(|result| (key, fingerprint, result))
@@ -479,28 +495,48 @@ fn parse_files_parallel(
     parsed
 }
 
+/// Every session file of the sources the user has not hidden.
 fn collect_source_files(paths: &DataPaths) -> Vec<FileSpec> {
     let mut files = Vec::new();
-    collect_jsonl_recursive(&paths.claude.projects, false, Agent::Claude, &mut files);
-    collect_jsonl_recursive(&paths.codex.sessions, true, Agent::Codex, &mut files);
-    collect_jsonl_recursive(
-        &paths.codex.archived_sessions,
-        false,
-        Agent::Codex,
-        &mut files,
-    );
-    collect_antigravity_files(paths, &mut files);
-    files.extend(
-        grok_parser::collect_files(&paths.grok)
-            .into_iter()
-            .map(|file| FileSpec {
-                agent: Agent::Grok,
-                path: file.path,
-                fingerprint: file
-                    .signature
-                    .map(|(mtime_ns, len)| FileFingerprint { mtime_ns, len }),
-            }),
-    );
+    if paths.shows(Agent::Claude) {
+        collect_jsonl_recursive(&paths.claude.projects, false, Agent::Claude, &mut files);
+    }
+    if paths.shows(Agent::Codex) {
+        collect_jsonl_recursive(&paths.codex.sessions, true, Agent::Codex, &mut files);
+        collect_jsonl_recursive(
+            &paths.codex.archived_sessions,
+            false,
+            Agent::Codex,
+            &mut files,
+        );
+    }
+    if paths.shows(Agent::Antigravity) {
+        collect_antigravity_files(paths, &mut files);
+    }
+    if paths.shows(Agent::Grok) {
+        files.extend(
+            grok_parser::collect_files(&paths.grok)
+                .into_iter()
+                .map(|file| FileSpec {
+                    agent: Agent::Grok,
+                    path: file.path,
+                    fingerprint: file
+                        .signature
+                        .map(|(mtime_ns, len)| FileFingerprint { mtime_ns, len }),
+                }),
+        );
+    }
+    if paths.shows(Agent::DeepSeek) {
+        files.extend(
+            deepseek_parser::collect_files(&paths.deepseek)
+                .into_iter()
+                .map(|path| FileSpec {
+                    agent: Agent::DeepSeek,
+                    path,
+                    fingerprint: None,
+                }),
+        );
+    }
     files.sort_by(|left, right| {
         left.agent
             .cmp(&right.agent)
@@ -636,11 +672,11 @@ fn assemble_index(
     }
 
     let projects_all = aggregate_projects(&prompts, &sessions, AgentFilter::All);
-    let projects_claude = aggregate_projects(&prompts, &sessions, AgentFilter::Claude);
-    let projects_codex = aggregate_projects(&prompts, &sessions, AgentFilter::Codex);
-    let projects_antigravity = aggregate_projects(&prompts, &sessions, AgentFilter::Antigravity);
-    let projects_grok = aggregate_projects(&prompts, &sessions, AgentFilter::Grok);
-    let extra_claude_versions = collect_claude_session_versions(&paths.claude.sessions);
+    let extra_claude_versions = if paths.shows(Agent::Claude) {
+        collect_claude_session_versions(&paths.claude.sessions)
+    } else {
+        Vec::new()
+    };
     let stats_all = compute_stats(
         &prompts,
         &sessions,
@@ -649,38 +685,23 @@ fn assemble_index(
         &extra_claude_versions,
         None,
     );
-    let stats_claude = compute_stats(
-        &prompts,
-        &sessions,
-        &usage_events,
-        AgentFilter::Claude,
-        &extra_claude_versions,
-        None,
-    );
-    let stats_codex = compute_stats(
-        &prompts,
-        &sessions,
-        &usage_events,
-        AgentFilter::Codex,
-        &extra_claude_versions,
-        None,
-    );
-    let stats_antigravity = compute_stats(
-        &prompts,
-        &sessions,
-        &usage_events,
-        AgentFilter::Antigravity,
-        &extra_claude_versions,
-        None,
-    );
-    let stats_grok = compute_stats(
-        &prompts,
-        &sessions,
-        &usage_events,
-        AgentFilter::Grok,
-        &extra_claude_versions,
-        None,
-    );
+    let mut projects_by_agent = HashMap::new();
+    let mut stats_by_agent = HashMap::new();
+    for agent in Agent::ALL {
+        let filter = AgentFilter::only(agent);
+        projects_by_agent.insert(agent, aggregate_projects(&prompts, &sessions, filter));
+        stats_by_agent.insert(
+            agent,
+            compute_stats(
+                &prompts,
+                &sessions,
+                &usage_events,
+                filter,
+                &extra_claude_versions,
+                None,
+            ),
+        );
+    }
 
     AppIndex {
         prompts,
@@ -691,15 +712,9 @@ fn assemble_index(
         usage_ownership,
         claude_cli_versions: extra_claude_versions,
         projects_all,
-        projects_claude,
-        projects_codex,
-        projects_antigravity,
-        projects_grok,
+        projects_by_agent,
         stats_all,
-        stats_claude,
-        stats_codex,
-        stats_antigravity,
-        stats_grok,
+        stats_by_agent,
         source_files,
         built_at: now_ms(),
         from_cache,
@@ -1614,26 +1629,27 @@ impl UsageAggregate {
     }
 }
 
-/// Codex sub-agent rollouts that name only their immediate parent thread, keyed by their own
-/// session id. A parent can itself be such a sub-agent.
-fn codex_parent_links(conv: &[ConvFileResult]) -> HashMap<&str, &str> {
+/// Sub-agents that name only their immediate parent (Codex rollouts, DeepSeek Harness sessions),
+/// keyed by their own session id. A parent can itself be such a sub-agent.
+fn subagent_parent_links(conv: &[ConvFileResult]) -> HashMap<(Agent, &str), &str> {
     conv.iter()
-        .filter(|result| result.agent == Agent::Codex && result.is_subagent)
+        .filter(|result| matches!(result.agent, Agent::Codex | Agent::DeepSeek))
+        .filter(|result| result.is_subagent)
         .filter_map(|result| {
             let parent = result
                 .parent_session_id
                 .as_deref()
                 .filter(|parent| !parent.is_empty())?;
-            Some((result.session_id.as_str(), parent))
+            Some(((result.agent, result.session_id.as_str()), parent))
         })
         .collect()
 }
 
-/// Follow Codex parent links from `start` to the root conversation.
-fn codex_root_session(links: &HashMap<&str, &str>, start: &str) -> String {
+/// Follow parent links from `start` to the root conversation.
+fn root_session(links: &HashMap<(Agent, &str), &str>, agent: Agent, start: &str) -> String {
     let mut current = start;
     let mut visited: HashSet<&str> = HashSet::new();
-    while let Some(parent) = links.get(current) {
+    while let Some(parent) = links.get(&(agent, current)) {
         if !visited.insert(current) {
             break;
         }
@@ -1644,17 +1660,21 @@ fn codex_root_session(links: &HashMap<&str, &str>, start: &str) -> String {
 
 /// The session that owns a file's usage: Claude sub-agent transcripts live under
 /// `<parent session id>/subagents/`, Antigravity / Gemini CLI sub-agent files name their
-/// parent, and Codex sub-agents name the root conversation (older rollouts name the immediate
-/// parent, followed up to the root), so their calls roll up into that session.
-fn owner_session_id(result: &ConvFileResult, codex_links: &HashMap<&str, &str>) -> String {
+/// parent, and Codex and DeepSeek Harness sub-agents name their parent (Codex: the root
+/// conversation in newer rollouts), followed up to the root, so their calls roll up into that
+/// session.
+fn owner_session_id(
+    result: &ConvFileResult,
+    parent_links: &HashMap<(Agent, &str), &str>,
+) -> String {
     if result.is_subagent {
         if let Some(parent) = result
             .parent_session_id
             .as_ref()
             .filter(|parent| !parent.is_empty())
         {
-            if result.agent == Agent::Codex {
-                return codex_root_session(codex_links, parent);
+            if matches!(result.agent, Agent::Codex | Agent::DeepSeek) {
+                return root_session(parent_links, result.agent, parent);
             }
             return parent.clone();
         }
@@ -1701,11 +1721,11 @@ fn attribute_session_usage(
             .then_with(|| left.agent.cmp(&right.agent))
             .then_with(|| left.path.cmp(&right.path))
     });
-    let codex_links = codex_parent_links(conv);
+    let parent_links = subagent_parent_links(conv);
     let mut ownership = UsageOwnership::new(events.len());
     let mut aggregates: HashMap<(Agent, String), UsageAggregate> = HashMap::new();
     for result in ordered {
-        let owner = owner_session_id(result, &codex_links);
+        let owner = owner_session_id(result, &parent_links);
         let slot = ownership.slot(result.agent, &owner);
         let subagent_slot = if result.is_subagent {
             let info = result

@@ -1,4 +1,5 @@
-// 设置弹窗：分别配置 Claude Code、Codex、Antigravity 与 Grok Build 的本地数据目录，维护索引，检查更新。
+// 设置弹窗：选择显示哪些来源，分别配置 Claude Code、Codex、Antigravity、Grok Build 与 DeepSeek Harness
+// 的本地数据目录，维护索引，检查更新。
 
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,8 +8,10 @@ import { useSettings } from "@/hooks/queries";
 import { api, errMessage } from "@/lib/api";
 import { useT } from "@/i18n";
 import { useStore } from "@/store";
-import type { SettingsInput } from "@/lib/types";
+import type { Agent, SettingsInput } from "@/lib/types";
+import { AGENTS, cn } from "@/lib/utils";
 import { Badge, Button, Input, Spinner } from "@/components/ui";
+import { AGENT_DOT, AGENT_LABEL } from "./AgentBadge";
 import { UpdateSettingsSection } from "./AppUpdate";
 import { indexProgressLabel } from "./IndexProgress";
 
@@ -19,6 +22,8 @@ const EMPTY_FORM: SettingsInput = {
   grokDataDir: "",
   cursorDataDir: "",
   cursorAppDataDir: "",
+  dshDataDir: "",
+  hiddenAgents: [],
   historyFile: "",
   projectsDir: "",
   sessionsDir: "",
@@ -30,6 +35,28 @@ function sameMappings(a: Record<string, string>, b: Record<string, string>) {
   const keysB = Object.keys(b);
   return (
     keysA.length === keysB.length && keysA.every((key) => a[key] === b[key])
+  );
+}
+
+/** 按固定来源顺序去重，便于比较是否改动 */
+function orderedAgents(agents: readonly Agent[]): Agent[] {
+  return AGENTS.filter((agent) => agents.includes(agent));
+}
+
+function sameAgents(a: readonly Agent[], b: readonly Agent[]) {
+  const left = orderedAgents(a);
+  const right = orderedAgents(b);
+  return left.length === right.length && left.every((agent, i) => agent === right[i]);
+}
+
+/** 数据源分区的标题；来源已停用时在旁边标注 */
+function SourceHeading({ label, hidden }: { label: string; hidden: boolean }) {
+  const t = useT();
+  return (
+    <h3 className="flex items-center gap-2 text-xs font-semibold text-foreground">
+      {label}
+      {hidden && <Badge tone="muted">{t("sourceHiddenTag")}</Badge>}
+    </h3>
   );
 }
 
@@ -111,6 +138,8 @@ export function SettingsDialog({
         grokDataDir: data.grokDataDir ?? "",
         cursorDataDir: data.cursorDataDir ?? "",
         cursorAppDataDir: data.cursorAppDataDir ?? "",
+        dshDataDir: data.dshDataDir ?? "",
+        hiddenAgents: orderedAgents(data.hiddenAgents ?? []),
         historyFile: data.historyFile,
         projectsDir: data.projectsDir,
         sessionsDir: data.sessionsDir,
@@ -136,6 +165,8 @@ export function SettingsDialog({
       form.grokDataDir !== (data.grokDataDir ?? "") ||
       form.cursorDataDir !== (data.cursorDataDir ?? "") ||
       form.cursorAppDataDir !== (data.cursorAppDataDir ?? "") ||
+      form.dshDataDir !== (data.dshDataDir ?? "") ||
+      !sameAgents(form.hiddenAgents, data.hiddenAgents ?? []) ||
       form.historyFile !== data.historyFile ||
       form.projectsDir !== data.projectsDir ||
       form.sessionsDir !== data.sessionsDir ||
@@ -146,7 +177,7 @@ export function SettingsDialog({
   if (!open) return null;
 
   const setField =
-    (key: Exclude<keyof SettingsInput, "importPathMappings">) =>
+    (key: Exclude<keyof SettingsInput, "importPathMappings" | "hiddenAgents">) =>
     (e: ChangeEvent<HTMLInputElement>) => {
       setSavedMsg(false);
       setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -161,6 +192,19 @@ export function SettingsDialog({
     });
   };
   const mappingEntries = Object.entries(form.importPathMappings);
+
+  // 至少保留一个来源：只剩一个显示时，它的开关不可关
+  const hidden = (agent: Agent) => form.hiddenAgents.includes(agent);
+  const shownCount = AGENTS.length - form.hiddenAgents.length;
+  const toggleAgent = (agent: Agent) => {
+    setSavedMsg(false);
+    setForm((f) => {
+      const next = f.hiddenAgents.includes(agent)
+        ? f.hiddenAgents.filter((item) => item !== agent)
+        : [...f.hiddenAgents, agent];
+      return { ...f, hiddenAgents: orderedAgents(next) };
+    });
+  };
 
   const handleSave = async () => {
     if (!dirty || saving) return;
@@ -218,10 +262,52 @@ export function SettingsDialog({
             </p>
           ) : (
             <>
-              <section className="space-y-3 rounded-lg border border-border p-3">
+              <section className="space-y-2 rounded-lg border border-border p-3">
                 <h3 className="text-xs font-semibold text-foreground">
-                  {t("claudeDataSource")}
+                  {t("shownSourcesSection")}
                 </h3>
+                <p className="text-[11px] leading-relaxed text-muted">
+                  {t("shownSourcesHint")}
+                </p>
+                <div className="flex flex-wrap gap-1.5" data-shown-sources>
+                  {AGENTS.map((agent) => {
+                    const shown = !hidden(agent);
+                    const locked = shown && shownCount <= 1;
+                    return (
+                      <label
+                        key={agent}
+                        title={locked ? t("shownSourcesKeepOne") : undefined}
+                        className={cn(
+                          "flex h-8 select-none items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                          shown
+                            ? "border-accent/40 bg-accent/10 text-foreground"
+                            : "border-border text-muted",
+                          locked ? "cursor-not-allowed" : "cursor-pointer"
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={shown}
+                          disabled={locked}
+                          onChange={() => toggleAgent(agent)}
+                          className="accent-[var(--accent)]"
+                        />
+                        <span
+                          className={cn("h-1.5 w-1.5 rounded-full", AGENT_DOT[agent])}
+                          aria-hidden
+                        />
+                        {t(AGENT_LABEL[agent])}
+                      </label>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="space-y-3 rounded-lg border border-border p-3">
+                <SourceHeading
+                  label={t("claudeDataSource")}
+                  hidden={hidden("claude")}
+                />
                 <FormField
                   label={t("claudeDataDirLabel")}
                   value={form.claudeDataDir}
@@ -257,9 +343,10 @@ export function SettingsDialog({
               </section>
 
               <section className="space-y-3 rounded-lg border border-border p-3">
-                <h3 className="text-xs font-semibold text-foreground">
-                  {t("codexDataSource")}
-                </h3>
+                <SourceHeading
+                  label={t("codexDataSource")}
+                  hidden={hidden("codex")}
+                />
                 <FormField
                   label={t("codexDataDirLabel")}
                   value={form.codexDataDir}
@@ -269,9 +356,10 @@ export function SettingsDialog({
               </section>
 
               <section className="space-y-3 rounded-lg border border-border p-3">
-                <h3 className="text-xs font-semibold text-foreground">
-                  {t("geminiDataSource")}
-                </h3>
+                <SourceHeading
+                  label={t("geminiDataSource")}
+                  hidden={hidden("antigravity")}
+                />
                 <FormField
                   label={t("geminiDataDirLabel")}
                   value={form.geminiDataDir}
@@ -281,9 +369,10 @@ export function SettingsDialog({
               </section>
 
               <section className="space-y-3 rounded-lg border border-border p-3">
-                <h3 className="text-xs font-semibold text-foreground">
-                  {t("grokDataSource")}
-                </h3>
+                <SourceHeading
+                  label={t("grokDataSource")}
+                  hidden={hidden("grok")}
+                />
                 <FormField
                   label={t("grokDataDirLabel")}
                   value={form.grokDataDir}
@@ -301,6 +390,19 @@ export function SettingsDialog({
                   value={form.cursorAppDataDir}
                   placeholder={t("cursorAppDataDirPlaceholder")}
                   onChange={setField("cursorAppDataDir")}
+                />
+              </section>
+
+              <section className="space-y-3 rounded-lg border border-border p-3">
+                <SourceHeading
+                  label={t("dshDataSource")}
+                  hidden={hidden("deepseek")}
+                />
+                <FormField
+                  label={t("dshDataDirLabel")}
+                  value={form.dshDataDir}
+                  placeholder={t("dshDataDirPlaceholder")}
+                  onChange={setField("dshDataDir")}
                 />
               </section>
 
@@ -485,6 +587,23 @@ export function SettingsDialog({
                         label={t("desktopDbShort")}
                         path={data.resolved.grok.desktopDb}
                         exists={data.resolved.grok.desktopDbExists}
+                      />
+                    </div>
+                  )}
+                  {data.resolved.deepseek && (
+                    <div className="space-y-2 border-t border-border pt-3">
+                      <div className="text-[11px] font-semibold text-muted">
+                        {t("dshDataSource")}
+                      </div>
+                      <ResolvedRow
+                        label={t("rootDirShort")}
+                        path={data.resolved.deepseek.root}
+                        exists={data.resolved.deepseek.rootExists}
+                      />
+                      <ResolvedRow
+                        label={t("sessionsDirShort")}
+                        path={data.resolved.deepseek.sessions}
+                        exists={data.resolved.deepseek.sessionsExists}
                       />
                     </div>
                   )}

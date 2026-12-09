@@ -3,6 +3,7 @@ pub mod antigravity_parser;
 pub mod codex_parser;
 pub mod commands;
 pub mod content_search;
+pub mod deepseek_parser;
 pub mod export;
 pub mod external;
 pub mod gemini_parser;
@@ -18,6 +19,7 @@ pub mod pricing;
 pub mod state;
 pub mod updater;
 pub mod usage_detail;
+pub mod usage_report;
 
 use state::AppState;
 
@@ -38,6 +40,7 @@ pub fn run() {
             commands::search_prompts,
             commands::search_conversations,
             commands::get_stats,
+            commands::get_usage_report,
             commands::get_project_sessions,
             commands::get_conversation,
             commands::get_index_meta,

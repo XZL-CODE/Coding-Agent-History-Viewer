@@ -4,9 +4,9 @@
 //! 不参与匹配。每行先用大小写不敏感的字节子串做预筛，只有命中的行才解析 JSON。
 
 use crate::indexer::{self, AppIndex};
-use crate::models::{Agent, AgentFilter, ConversationHit, ConversationSearchResponse};
+use crate::models::{Agent, AgentFilter, ChatMessage, ConversationHit, ConversationSearchResponse};
 use crate::parser;
-use crate::{antigravity_parser, codex_parser, gemini_parser, grok_parser};
+use crate::{antigravity_parser, codex_parser, deepseek_parser, gemini_parser, grok_parser};
 use rayon::prelude::*;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -144,8 +144,15 @@ pub fn search_targets(
 fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, bool) {
     let mut hits = Vec::new();
     let mut capped = false;
-    if target.agent == Agent::Grok {
-        for candidate in grok_candidates(&target.path) {
+    // Grok Build sessions live in databases and DeepSeek Harness logs are compressed: scan the
+    // messages the detail view shows.
+    let parsed = match target.agent {
+        Agent::Grok => Some(grok_parser::search_messages(&target.path)),
+        Agent::DeepSeek => Some(deepseek_parser::search_messages(&target.path)),
+        _ => None,
+    };
+    if let Some(messages) = parsed {
+        for candidate in message_candidates(messages) {
             let text = candidate.text.as_bytes();
             if !query.prefilter.iter().all(|token| contains_ci(text, token)) {
                 continue;
@@ -179,7 +186,7 @@ fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, boo
             Agent::Claude => claude_candidates(&value),
             Agent::Codex => codex_candidates(&value),
             Agent::Antigravity => antigravity_candidates(&value, &target.path),
-            Agent::Grok => Vec::new(),
+            Agent::Grok | Agent::DeepSeek => Vec::new(),
         };
         for candidate in candidates {
             if !seen.insert(parser::stable_hash(&[candidate.kind, &candidate.text])) {
@@ -378,11 +385,11 @@ fn claude_candidates(value: &Value) -> Vec<Candidate> {
 
 // ----------------------------- Antigravity -----------------------------
 
-/// Grok Build sessions live in databases: scan the messages the detail view shows, with the
-/// same message IDs.
-fn grok_candidates(path: &Path) -> Vec<Candidate> {
+/// Candidates from parsed detail messages (Grok Build, DeepSeek Harness), with the detail view's
+/// message IDs.
+fn message_candidates(messages: Vec<ChatMessage>) -> Vec<Candidate> {
     let mut out = Vec::new();
-    for message in grok_parser::search_messages(path) {
+    for message in messages {
         let role = if message.role == "user" {
             "user"
         } else {

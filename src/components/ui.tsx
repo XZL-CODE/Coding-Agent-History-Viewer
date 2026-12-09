@@ -111,6 +111,7 @@ type BadgeTone =
   | "warning"
   | "info"
   | "grok"
+  | "deepseek"
   | "outline";
 
 const badgeTones: Record<BadgeTone, string> = {
@@ -121,6 +122,7 @@ const badgeTones: Record<BadgeTone, string> = {
   warning: "bg-warning/15 text-warning",
   info: "bg-info/15 text-info",
   grok: "bg-grok/15 text-grok",
+  deepseek: "bg-deepseek/15 text-deepseek",
   outline: "border border-border text-muted",
 };
 

@@ -20,6 +20,8 @@
   --info: #1a73e8;
   /* Grok Build 来源的标识色 */
   --grok: #c0307a;
+  /* DeepSeek Harness 来源的标识色 */
+  --deepseek: #0891b2;
   --code-bg: #f6f7f9;
   --hl-comment: #6e7781;
   --hl-keyword: #cf222e;
@@ -56,6 +58,7 @@
   --warning: #f0a44a;
   --info: #8ab4f8;
   --grok: #f07ab4;
+  --deepseek: #22d3ee;
   --code-bg: #0f1014;
   --hl-comment: #8b949e;
   --hl-keyword: #ff7b72;
@@ -97,6 +100,7 @@
   --color-warning: var(--warning);
   --color-info: var(--info);
   --color-grok: var(--grok);
+  --color-deepseek: var(--deepseek);
 }
 
 * {

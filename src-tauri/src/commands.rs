@@ -9,8 +9,8 @@ use crate::indexer::{self, AppIndex};
 use crate::models::*;
 use crate::state::{self, load_settings, resolve_data_paths, resolve_from_settings, AppState};
 use crate::{
-    antigravity_parser, codex_parser, external, grok_parser, import, parser, persisted,
-    usage_detail,
+    antigravity_parser, codex_parser, deepseek_parser, external, grok_parser, import, parser,
+    persisted, usage_detail, usage_report,
 };
 use rayon::prelude::*;
 use serde::Serialize;
@@ -314,6 +314,20 @@ pub async fn get_stats(
     .await
 }
 
+/// Token 用量报表：按来源、日期、文件夹与模型筛选，按日 / 周 / 月 / 来源分组。
+#[tauri::command]
+pub async fn get_usage_report(
+    query: UsageReportQuery,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<UsageReport, String> {
+    let range = parse_range(query.start_date.as_deref(), query.end_date.as_deref())?;
+    read_index(&state, &app, move |idx| {
+        usage_report::build_report(idx, &query, range)
+    })
+    .await
+}
+
 /// 指定文件夹下的会话列表
 #[tauri::command]
 pub async fn get_project_sessions(
@@ -381,6 +395,7 @@ fn parse_detail_sync(
         Agent::Codex => codex_parser::parse_rollout_detail_with_limit(file, block_limit),
         Agent::Antigravity => antigravity_parser::parse_detail_with_limit(file, block_limit),
         Agent::Grok => grok_parser::parse_detail_with_limit(file, block_limit),
+        Agent::DeepSeek => deepseek_parser::parse_detail_with_limit(file, block_limit),
     }?;
     if agent == Agent::Claude {
         resolve_persisted_outputs(&mut detail, projects_dir, file, block_limit.is_none());
@@ -517,6 +532,8 @@ fn settings_view(s: &SettingsInput, config_path: &Path) -> Result<SettingsView, 
         grok_data_dir: s.grok_data_dir.clone(),
         cursor_data_dir: s.cursor_data_dir.clone(),
         cursor_app_data_dir: s.cursor_app_data_dir.clone(),
+        dsh_data_dir: s.dsh_data_dir.clone(),
+        hidden_agents: paths.hidden_agents.clone(),
         history_file: s.history_file.clone(),
         projects_dir: s.projects_dir.clone(),
         sessions_dir: s.sessions_dir.clone(),
@@ -565,6 +582,12 @@ fn settings_view(s: &SettingsInput, config_path: &Path) -> Result<SettingsView, 
                     cursor_root_exists: grok.cursor_roots.iter().any(|root| root.is_dir()),
                     desktop_db_exists: desktop_db.is_file(),
                 }
+            },
+            deepseek: ResolvedDeepSeekPaths {
+                root: paths.deepseek.root.to_string_lossy().to_string(),
+                sessions: paths.deepseek.sessions.to_string_lossy().to_string(),
+                root_exists: paths.deepseek.root.is_dir(),
+                sessions_exists: paths.deepseek.sessions.is_dir(),
             },
         },
     })

@@ -34,6 +34,8 @@ import type {
   SettingsView,
   SortMode,
   UpdateInfo,
+  UsageReport,
+  UsageReportQuery,
 } from "./types";
 
 export const api = {
@@ -97,6 +99,10 @@ export const api = {
     startDate: string | null = null,
     endDate: string | null = null
   ) => invoke<AppStats>("get_stats", { agentFilter, startDate, endDate }),
+
+  /** Token 用量报表：按日、周、月或来源分组，来源可多选 */
+  getUsageReport: (query: UsageReportQuery) =>
+    invoke<UsageReport>("get_usage_report", { query }),
 
   getProjectSessions: (project: string, agentFilter: AgentFilter) =>
     invoke<SessionSummary[]>("get_project_sessions", { project, agentFilter }),
