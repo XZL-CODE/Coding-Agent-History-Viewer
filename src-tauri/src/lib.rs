@@ -6,6 +6,7 @@ pub mod content_search;
 pub mod deepseek_parser;
 pub mod export;
 pub mod external;
+pub mod freehand_parser;
 pub mod gemini_parser;
 pub mod grok_parser;
 pub mod grok_store;

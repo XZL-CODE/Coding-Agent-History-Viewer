@@ -5,7 +5,8 @@ use crate::parser::{self, ConvFileResult, RawPrompt, SubagentInfo, UsageEntry};
 use crate::pricing;
 use crate::state::DataPaths;
 use crate::{
-    antigravity_parser, codex_parser, deepseek_parser, gemini_parser, grok_parser, grok_usage,
+    antigravity_parser, codex_parser, deepseek_parser, freehand_parser, gemini_parser, grok_parser,
+    grok_usage,
 };
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use rayon::prelude::*;
@@ -328,7 +329,7 @@ fn build(
                     Agent::Codex => codex_parser::parse_history(path),
                     Agent::Antigravity => antigravity_parser::parse_history(path),
                     Agent::Grok => grok_parser::parse_history(path),
-                    Agent::DeepSeek => Vec::new(),
+                    Agent::DeepSeek | Agent::Freehand => Vec::new(),
                 }
             }
         };
@@ -470,6 +471,7 @@ fn parse_files_parallel(
                 Agent::Antigravity => antigravity_parser::parse_file(&spec.path),
                 Agent::Grok => grok_parser::parse_file(&spec.path),
                 Agent::DeepSeek => deepseek_parser::parse_file(&spec.path),
+                Agent::Freehand => freehand_parser::parse_file(&spec.path),
             };
             report(1);
             result.map(|result| (key, fingerprint, result))
@@ -534,6 +536,20 @@ fn collect_source_files(paths: &DataPaths) -> Vec<FileSpec> {
                     agent: Agent::DeepSeek,
                     path,
                     fingerprint: None,
+                }),
+        );
+    }
+    if paths.shows(Agent::Freehand) {
+        files.extend(
+            freehand_parser::collect_files(&paths.freehand)
+                .into_iter()
+                .map(|file| FileSpec {
+                    agent: Agent::Freehand,
+                    path: file.path,
+                    fingerprint: Some(FileFingerprint {
+                        mtime_ns: file.signature.0,
+                        len: file.signature.1,
+                    }),
                 }),
         );
     }

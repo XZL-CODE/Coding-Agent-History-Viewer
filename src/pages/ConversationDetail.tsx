@@ -60,6 +60,8 @@ function resumeCommandFor(
       return null;
     case "deepseek":
       return null;
+    case "freehand":
+      return `freehand --resume ${sessionId}`;
     default:
       return `claude --resume ${sessionId}`;
   }

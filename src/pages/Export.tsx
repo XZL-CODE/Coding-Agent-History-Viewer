@@ -156,8 +156,8 @@ export function Export() {
 
   return (
     <div className="page-content space-y-5 py-6">
-      <header className="flex items-start justify-between gap-5">
-        <div className="min-w-0">
+      <header className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
+        <div className="min-w-[20rem] flex-1">
           <div className="flex items-center gap-2">
             <Download size={18} className="text-accent" />
             <h1 className="text-xl font-semibold text-foreground">
@@ -170,8 +170,8 @@ export function Export() {
             {t("exportIntroSuffix")}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-xs font-medium text-muted max-[1080px]:hidden">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
+          <span className="shrink-0 text-xs font-medium text-muted max-[1080px]:hidden">
             {t("exportAgentSource")}
           </span>
           <AgentFilterControl

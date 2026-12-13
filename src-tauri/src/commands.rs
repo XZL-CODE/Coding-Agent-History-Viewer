@@ -9,8 +9,8 @@ use crate::indexer::{self, AppIndex};
 use crate::models::*;
 use crate::state::{self, load_settings, resolve_data_paths, resolve_from_settings, AppState};
 use crate::{
-    antigravity_parser, codex_parser, deepseek_parser, external, grok_parser, import, parser,
-    persisted, usage_detail, usage_report,
+    antigravity_parser, codex_parser, deepseek_parser, external, freehand_parser, grok_parser,
+    import, parser, persisted, usage_detail, usage_report,
 };
 use rayon::prelude::*;
 use serde::Serialize;
@@ -396,6 +396,7 @@ fn parse_detail_sync(
         Agent::Antigravity => antigravity_parser::parse_detail_with_limit(file, block_limit),
         Agent::Grok => grok_parser::parse_detail_with_limit(file, block_limit),
         Agent::DeepSeek => deepseek_parser::parse_detail_with_limit(file, block_limit),
+        Agent::Freehand => freehand_parser::parse_detail_with_limit(file, block_limit),
     }?;
     if agent == Agent::Claude {
         resolve_persisted_outputs(&mut detail, projects_dir, file, block_limit.is_none());
@@ -533,6 +534,7 @@ fn settings_view(s: &SettingsInput, config_path: &Path) -> Result<SettingsView, 
         cursor_data_dir: s.cursor_data_dir.clone(),
         cursor_app_data_dir: s.cursor_app_data_dir.clone(),
         dsh_data_dir: s.dsh_data_dir.clone(),
+        freehand_data_dir: s.freehand_data_dir.clone(),
         hidden_agents: paths.hidden_agents.clone(),
         history_file: s.history_file.clone(),
         projects_dir: s.projects_dir.clone(),
@@ -588,6 +590,12 @@ fn settings_view(s: &SettingsInput, config_path: &Path) -> Result<SettingsView, 
                 sessions: paths.deepseek.sessions.to_string_lossy().to_string(),
                 root_exists: paths.deepseek.root.is_dir(),
                 sessions_exists: paths.deepseek.sessions.is_dir(),
+            },
+            freehand: ResolvedFreehandPaths {
+                root: paths.freehand.root.to_string_lossy().to_string(),
+                sessions: paths.freehand.sessions.to_string_lossy().to_string(),
+                root_exists: paths.freehand.root.is_dir(),
+                sessions_exists: paths.freehand.sessions.is_dir(),
             },
         },
     })

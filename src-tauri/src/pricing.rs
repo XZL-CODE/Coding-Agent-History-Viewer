@@ -6,6 +6,7 @@
 //! API pricing page on 2026-11-26. Grok Build rates are the Grok Build model price page as of
 //! 2026-12-03 (its API-pool prices; Auto priced as Composer 2.5 and marked approximate).
 //! DeepSeek rates are the DeepSeek API pricing page as of 2026-12-09, always at the peak rate.
+//! Freehand has no rates of its own: its calls use the table of the provider whose model ran.
 //! Unknown or ambiguous model IDs intentionally return `None`.
 
 use crate::models::{Agent, CostParts, NormalizedUsage};
@@ -305,6 +306,9 @@ fn lookup(agent: Agent, model: &str) -> Option<Rate> {
     if agent == Agent::DeepSeek {
         return lookup_deepseek(model);
     }
+    if agent == Agent::Freehand {
+        return lookup_freehand(model);
+    }
     let rates = match agent {
         Agent::Claude => CLAUDE_RATES,
         _ => CODEX_RATES,
@@ -367,6 +371,22 @@ fn lookup_deepseek(model: &str) -> Option<Rate> {
         return lookup(Agent::Codex, name);
     }
     None
+}
+
+/// Freehand runs any provider's models, often through a gateway that renames them. The name is
+/// reduced the way Freehand's own price table does it (`provider/` and gateway prefixes before
+/// the model family, `@…` and `:…` suffixes dropped), then priced by that provider's table.
+fn lookup_freehand(model: &str) -> Option<Rate> {
+    let lower = model.trim().to_ascii_lowercase();
+    let name = lower.split('@').next().unwrap_or(&lower);
+    let name = name.rsplit('/').next().unwrap_or(name);
+    let name = name.split(':').next().unwrap_or(name);
+    let family_start = ["claude-", "gemini-", "deepseek-", "gpt-"]
+        .iter()
+        .filter_map(|family| name.find(family))
+        .min()
+        .unwrap_or(0);
+    lookup_deepseek(&name[family_start..])
 }
 
 // ----------------------------- Grok Build -----------------------------
@@ -896,5 +916,29 @@ mod tests {
         );
         assert!(estimate_cost(Agent::DeepSeek, "deepseek-chat", call).is_none());
         assert!(!is_approximate_price(Agent::DeepSeek, "deepseek-flash"));
+    }
+
+    #[test]
+    fn freehand_models_use_the_table_of_the_provider_that_ran_them() {
+        let call = usage(1_000_000, 1_000_000, 1_000_000, 1_000_000);
+        let cost = |model: &str| estimate_cost(Agent::Freehand, model, call);
+        assert_eq!(
+            cost("gpt-6.2-astra"),
+            estimate_cost(Agent::Codex, "gpt-6.2-astra", call)
+        );
+        assert!(cost("gpt-6.2-astra").is_some());
+        // A gateway's prefix, a provider route and a version pin do not change the model.
+        assert_eq!(cost("gw-gpt-6.2-astra"), cost("gpt-6.2-astra"));
+        assert_eq!(cost("openai/gpt-6.2-astra@pinned"), cost("gpt-6.2-astra"));
+        assert_eq!(
+            cost("my-gateway-claude-opus-5-5"),
+            estimate_cost(Agent::Claude, "claude-opus-5-5", call)
+        );
+        assert_eq!(
+            cost("deepseek/deepseek-v4-pro:free"),
+            estimate_cost(Agent::DeepSeek, "deepseek-v4-pro", call)
+        );
+        // Models no table names stay unpriced.
+        assert!(cost("kimi-k3").is_none());
     }
 }

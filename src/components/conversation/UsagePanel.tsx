@@ -60,6 +60,7 @@ const COST_NOTE: Record<Agent, DictKey> = {
   antigravity: "costNoteAntigravity",
   grok: "costNoteGrok",
   deepseek: "costNoteDeepSeek",
+  freehand: "costNoteFreehand",
 };
 
 function readOpen(): boolean {

@@ -15,6 +15,10 @@ import { useT } from "@/i18n";
 import { cn, encodePath, formatNumber } from "@/lib/utils";
 import { Skeleton } from "./ui";
 import { AgentBadge, AgentFilterControl } from "./AgentBadge";
+import { SourceChooser } from "./SourceChooser";
+
+/** 侧栏拖宽后还能和「全部」排成一行的来源个数上限 */
+const ONE_ROW_MAX_SOURCES = 5;
 
 function NavigationItem({
   to,
@@ -94,21 +98,27 @@ export function Sidebar() {
 
       <div className="grid shrink-0 gap-2.5 px-2.5 pb-2.5">
         {/*
-          侧栏拖宽到放得下时，来源与「全部」排成一行；默认宽度下两列。启用的来源为偶数个时
-          「全部」独占末行，奇数个时补在最后一个来源旁边
+          默认宽度下两列：启用的来源为偶数个时「全部」独占末行，奇数个时补在最后一个来源旁边。
+          侧栏拖宽后，五个以内的来源与「全部」排成一行；六个来源一行放不下，改成四列两行
         */}
         <div className="@container grid gap-1.5">
-          <span className="px-0.5 text-[11px] font-medium text-muted">
-            {t("sidebarAgentSource")}
-          </span>
+          <div className="flex items-center justify-between gap-2 pl-0.5">
+            <span className="truncate text-[11px] font-medium text-muted">
+              {t("sidebarAgentSource")}
+            </span>
+            <SourceChooser />
+          </div>
           <AgentFilterControl
             value={sidebarAgentFilter}
             onChange={setSidebarAgentFilter}
             compact
             ariaLabel={t("sidebarAgentSource")}
             className={cn(
-              "grid w-full grid-cols-2 gap-0.5 @min-[480px]:flex [&>button]:px-2 @min-[480px]:[&>button]:flex-auto",
-              enabledAgents.length % 2 === 0 && "[&>button:last-child]:col-span-2"
+              "grid w-full grid-cols-2 gap-0.5 [&>button]:px-2",
+              enabledAgents.length % 2 === 0 && "[&>button:last-child]:col-span-2",
+              enabledAgents.length <= ONE_ROW_MAX_SOURCES
+                ? "@min-[480px]:flex @min-[480px]:[&>button]:flex-auto"
+                : "@min-[440px]:grid-cols-4"
             )}
           />
         </div>

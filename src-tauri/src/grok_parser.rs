@@ -138,7 +138,7 @@ fn subdirectories(directory: &Path) -> Vec<PathBuf> {
 }
 
 /// Latest mtime and total size of a session directory's files.
-fn directory_signature(directory: &Path, names: &[&str]) -> (u64, u64) {
+pub(crate) fn directory_signature(directory: &Path, names: &[&str]) -> (u64, u64) {
     let mut latest = 0u64;
     let mut size = 0u64;
     for name in names {

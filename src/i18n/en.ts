@@ -30,6 +30,7 @@ export const en: Record<keyof typeof zh, string> = {
   agentGrok: "Grok Build",
   agentDeepSeek: "DeepSeek Harness",
   agentDeepSeekShort: "DeepSeek",
+  agentFreehand: "Freehand",
   agentAll: "All",
   agentFilterLabel: "Coding Agent data scope",
   overviewAgentSource: "Overview source",
@@ -206,6 +207,8 @@ export const en: Record<keyof typeof zh, string> = {
     "Estimated from the API prices on the Grok Build pricing page; this is not actual subscription spend. Grok CLI uses its recorded amounts; sessions that record no usage are estimated from the conversation",
   costNoteDeepSeek:
     "Estimated from DeepSeek's API list prices, always at the peak (standard) rate; off-peak calls actually cost less. Cache writes are priced as uncached input",
+  costNoteFreehand:
+    "Estimated from each model's API list prices, not the amounts Freehand records itself; this is not actual subscription spend. Models without known pricing are excluded",
   unknownModelNote:
     "{value} tokens from models without known pricing are excluded from cost",
   estimatedTokensNote:
@@ -484,11 +487,27 @@ export const en: Record<keyof typeof zh, string> = {
   dshDataSource: "DeepSeek Harness",
   dshDataDirLabel: "DeepSeek Harness data directory",
   dshDataDirPlaceholder: "Leave empty to use DSH_HOME first, then ~/.dsh",
+  freehandDataSource: "Freehand",
+  freehandDataDirLabel: "Freehand data directory",
+  freehandDataDirPlaceholder: "Leave empty to use FREEHAND_HOME first, then ~/.freehand",
   shownSourcesSection: "Shown sources",
-  shownSourcesHint:
-    "Turned-off sources are no longer scanned and leave every source filter, statistic, folder list and search; turning one back on restores it from the cache. Keep at least one.",
   shownSourcesKeepOne: "Keep at least one source",
   sourceHiddenTag: "Off",
+  manageSources: "Manage",
+  manageSourcesTitle: "Choose which sources to show",
+  sourceNoData: "No data found",
+  sourceNoDataTitle: "No session directory for this source was found on this machine",
+  sourceChooserHint:
+    "Turned-off sources are not scanned or counted; turning one back on restores it from the cache.",
+  sourceToggleFailed: "Could not change sources: {error}",
+  sourceSwitchLabel: "Show {name}",
+  settingsTabSources: "Sources",
+  settingsTabIndex: "Index & import",
+  settingsTabUpdates: "Updates",
+  sourcesTabHint:
+    "Switches apply immediately: a turned-off source is no longer scanned and leaves every source filter, statistic, folder list and search; turning it back on restores it from the cache. Keep at least one. Directory changes need Save.",
+  sourceReadsFrom: "Reads from",
+  unsavedChanges: "Unsaved changes",
   cursorRootShort: "Cursor dir",
   desktopDbShort: "Desktop sessions",
   advancedOverrides: "Advanced: per-path overrides",
@@ -496,7 +515,6 @@ export const en: Record<keyof typeof zh, string> = {
   projectsDirLabel: "Projects directory (projects)",
   sessionsDirLabel: "Sessions directory (sessions)",
   overridePlaceholder: "Leave empty to derive from the data directory",
-  resolvedPaths: "Resolved paths",
   historyFileShort: "History file",
   projectsDirShort: "Projects dir",
   sessionsDirShort: "Sessions dir",

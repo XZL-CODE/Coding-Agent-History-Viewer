@@ -625,7 +625,7 @@ export function ProjectPrompts() {
   return (
     <div className="page-content py-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[20rem] flex-1">
           <div className="flex items-center gap-2">
             <Folder size={18} className="shrink-0 text-accent" />
             <h1 className="min-w-0 break-words text-xl font-semibold text-foreground">
@@ -660,8 +660,8 @@ export function ProjectPrompts() {
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-xs font-medium text-muted max-[1080px]:hidden">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
+          <span className="shrink-0 text-xs font-medium text-muted max-[1080px]:hidden">
             {t("projectAgentSource")}
           </span>
           <AgentFilterControl

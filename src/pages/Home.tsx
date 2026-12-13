@@ -185,8 +185,8 @@ export function Home() {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <RangeControl value={range} onChange={setRange} />
-            <div className="flex shrink-0 items-center gap-2">
-              <span className="text-xs font-medium text-muted max-[1080px]:hidden">
+            <div className="flex min-w-0 max-w-full items-center gap-2">
+              <span className="shrink-0 text-xs font-medium text-muted max-[1080px]:hidden">
                 {t("overviewAgentSource")}
               </span>
               <AgentFilterControl

@@ -4,7 +4,7 @@
 
 # Coding Agent History Viewer
 
-**A local, read-only viewer for Claude Code, OpenAI Codex, Antigravity, Grok Build and DeepSeek Harness history**
+**A local, read-only viewer for Claude Code, OpenAI Codex, Antigravity, Grok Build, DeepSeek Harness and Freehand history**
 
 English · [简体中文](./README.zh-CN.md)
 
@@ -12,13 +12,13 @@ English · [简体中文](./README.zh-CN.md)
 
 ---
 
-Coding Agent History Viewer is a Tauri desktop application that scans Claude Code, OpenAI Codex, Antigravity (Antigravity CLI plus the Gemini CLI it replaced) Grok Build (formerly Cursor: the Grok Build TUI, Grok CLI, the desktop app and the old Cursor CLI) and DeepSeek Harness (`dsh`) history locally and groups prompts, sessions, tool calls, and token usage by working directory. It only contacts GitHub to check for and download updates, and never uploads history.
+Coding Agent History Viewer is a Tauri desktop application that scans Claude Code, OpenAI Codex, Antigravity (Antigravity CLI plus the Gemini CLI it replaced) Grok Build (formerly Cursor: the Grok Build TUI, Grok CLI, the desktop app and the old Cursor CLI), DeepSeek Harness (`dsh`) and Freehand (`freehand`) history locally and groups prompts, sessions, tool calls, and token usage by working directory. It only contacts GitHub to check for and download updates, and never uploads history.
 
 ## Features
 
-- Filter the overview by **Claude Code / Codex / Antigravity / Grok Build / DeepSeek Harness / All**. All is the default and the choice is persisted locally.
+- Filter the overview by **Claude Code / Codex / Antigravity / Grok Build / DeepSeek Harness / Freehand / All**. All is the default and the choice is persisted locally.
 - **Token usage page**: a sidebar page in the spirit of ccusage that totals model-call tokens and estimated cost by day, week (from Monday), month or harness. Pick any number of harnesses (none means all), a date range, a folder and a model; one card per harness, a column chart stacked by harness, and a table with calls, uncached input, output, cache writes, cache reads, total tokens and cost that can split each row by model. Its numbers use the same deduplicated calls and prices as the overview. See the [Agent Note](.agents/notes/proposed/2026-12-09-token-usage-report.md).
-- **Choose the sources shown**: "Shown sources" in Settings turns sources off. A turned-off source is not scanned and leaves every source filter, badge, All total, folder list, search, export and the token usage page; turning it back on restores it from the index cache. At least one source stays on. See the [Agent Note](.agents/notes/proposed/2026-12-09-hidden-sources.md).
+- **Choose the sources shown**: "Manage" beside "Folder source" in the sidebar opens a list where you tick the sources to show; sources with no data found on this machine are marked. The Sources tab in Settings has the same switch on each source. A change applies at once, with nothing to save. A turned-off source is not scanned and leaves every source filter, badge, All total, folder list, search, export and the token usage page; turning it back on restores it from the index cache. At least one source stays on. See the [Agent Note](.agents/notes/proposed/2026-12-09-hidden-sources.md).
 - Browse projects, prompts, and sessions by working directory. In All mode, an identical `cwd` is one project.
 - View recent prompts, global and folder search, full conversations, Markdown, tool calls, and thinking content.
 - **Full-text conversation search**: beyond prompts, scan assistant replies, thinking summaries, and tool-call inputs on demand; hits jump to the exact message with keywords highlighted. No index is built or written.
@@ -31,10 +31,10 @@ Coding Agent History Viewer is a Tauri desktop application that scans Claude Cod
 - **Conversation view additions**: tool outputs that Claude Code persisted to a file (`<persisted-output>`) can be expanded in full on demand and are inlined in exports; files referenced with @ or uploaded show as a collapsed "Attachment" block; thinking blocks that carry only a signature are hidden.
 - **Time range and activity calendar**: scope the overview to all time, last 7 / 30 days, this month, or a custom range; a calendar heatmap fills in days without records.
 - **Overview contents**: the overview runs from the summary numbers through the activity calendar and folders, time distribution and token usage & cost to recent prompts; from about 900 px of main area a contents list on the right jumps to each section and highlights the one in view.
-- Preserve the Claude Code, Codex, Antigravity, Grok Build or DeepSeek Harness identity on prompts, sessions, and exports.
+- Preserve the Claude Code, Codex, Antigravity, Grok Build, DeepSeek Harness or Freehand identity on prompts, sessions, and exports.
 - Compare activity, model and CLI versions, normalized tokens, cache hit rate, and estimated cost.
 - Stream JSONL line by line, scan files in parallel, and reuse a per-file `mtime` cache. The index builds on a background thread with live progress; refresh re-parses only changed files, and a full rebuild lives in Settings.
-- Search is its own route so the back button returns to results; window position and size are remembered; drag the sidebar's right edge to widen it (220–520 px, remembered; double-click resets), and from about 510 px the shown sources and All fit on one row (narrower, they sit in two columns, All taking its own last row when an even number of sources is shown); the theme can follow the system.
+- Search is its own route so the back button returns to results; window position and size are remembered; drag the sidebar's right edge to widen it (220–520 px, remembered; double-click resets), and with up to five sources shown they fit on one row with All from about 510 px, while six sit in four columns on two rows from about 470 px (narrower, they sit in two columns, All taking its own last row when an even number of sources is shown); the theme can follow the system.
 - **In-app updates**: checks GitHub for a newer version at startup and on every hour while the app is open (can be turned off in Settings) and shows it in the toolbar; "Update now" downloads it, verifies its signature, installs it and reopens the app. See [In-app updates](#in-app-updates).
 - Continue working when any product's data directory is absent.
 
@@ -98,7 +98,20 @@ DeepSeek Harness reads below `<DSH_ROOT>`: `dshDataDir`, then `DSH_HOME`, then `
 
 When a session directory still holds older generations (`session.jsonl`, `session.v3.jsonl.zstd`, …), only the highest version is read.
 
-The settings view reports configured and resolved paths separately for each product. `hiddenAgents` lists the sources turned off under "Shown sources". Existing Claude-only settings remain valid. The bundle identifier stays `com.xzl.cchistoryviewer` so existing application settings are retained.
+Freehand reads below `<FREEHAND_ROOT>`: `freehandDataDir`, then `FREEHAND_HOME`, then `~/.freehand`. Only `sessions/` is read, one directory per session:
+
+```text
+<FREEHAND_ROOT>/sessions/<session id>/session.json   working directory, selected folder, creation time, title, worktree branch
+<FREEHAND_ROOT>/sessions/<session id>/log/journal.jsonl   the whole conversation and each model call's usage
+<FREEHAND_ROOT>/sessions/<session id>/log/outputs/   each command's full output
+<FREEHAND_ROOT>/sessions/<session id>/config.json, .state/meta.json   reasoning effort, CLI version
+<FREEHAND_ROOT>/sessions/<session id>/task.md   the task of a headless run (freehand -p)
+<FREEHAND_ROOT>/sessions/<session id>/transcript.json   only a fallback when a command's output file is missing
+```
+
+`trash/` (deleted sessions), `trace/` and credentials are not read.
+
+Settings has three tabs (Sources, Index & import, Updates) with a fixed header and footer. The Sources tab has one card per product holding its switch, the configured data directory, and the resolved paths with whether each exists; a turned-off source collapses to one line and is stored in `hiddenAgents`. Source switches apply at once. After editing a data directory or removing an import mapping the footer shows that there are unsaved changes, and Save writes them and rebuilds the index. Existing Claude-only settings remain valid. The bundle identifier stays `com.xzl.cchistoryviewer` so existing application settings are retained.
 
 ## Codex compatibility
 
@@ -144,9 +157,21 @@ A DeepSeek Harness session is an append-only event log: a header line (`type: "s
 - **Sub-agents**: sessions whose header says `origin: subagent` or `side` and names a `parentSession` are not listed as sessions or prompts; their calls roll up into the root session, nested ones included.
 - **Incremental index**: a session log changes when its mtime or size does.
 
+## Freehand compatibility
+
+Freehand is Microsoft Research's open-source agent harness (the `freehand` command). Each session is a directory below `sessions/`, and the conversation is read from `log/journal.jsonl`: one `{ ts, turn, kind, … }` record per line. The session's source reads `freehand`, the resume command is `freehand --resume <ID>`, and Freehand has no sub-agents. See the [Agent Note](.agents/notes/proposed/2026-12-13-freehand-source.md).
+
+- **Sessions**: a directory is a session when it has a `session.json`, and its name is the session ID; one that never received a message is not listed. The folder is `session.json`'s `project` (the selected folder), else `cwd`. A worktree session shows `worktree.branch`; other sessions show no branch. The CLI version is `.state/meta.json`'s `version`. A session starts at `created` and ends at its last record.
+- **Prompts**: `kind: user` records. The `<context>…</context>` block Freehand puts before the first message is dropped only at the very start; the same tags inside the text stay. Messages queued or steered in while the model worked (`queued`, `steered`) are prompts too; `context_only` records (output shared with `!command`) show as user messages but are not prompts. A headless run's task is not journaled: it is read from `task.md` as the first prompt, timed at the session's creation. A session without a prompt (an image-only message, say) is titled by `session.json`'s `title`.
+- **Calls**: a turn is `reasoning` (the thinking summary, shown as a thinking block), `model_call` (one model call and its usage), `assistant` (the reply), `tool_call`, `tool_result`. Each `model_call` counts as one call, context-compaction calls (`purpose: "compaction"`) included; the model is the record's `model`, else `request_model`, and the reasoning effort is `config.json`'s `reasoning_effort`.
+- **Tool output**: a `tool_result` records the absolute path the output file had on the machine that ran the session. That path is never opened: its file name is looked up under this session's `log/outputs/`, the leading `$ <command>` line is dropped, and `[exit 0, 0.5s]` or `[killed (timeout), 30.0s]` is appended. A fork keeps using the original session's output files, so a path that names another session is looked up in that session's directory beside this one first. Only when the file is missing is the same call's output taken from `transcript.json` (the model's context, which the model can edit and where long output is already cut). Arguments that do not parse (journals from before 0.1 cut long ones short) are shown as written.
+- **Rewinds**: `rewind` takes back message number N and everything after it (messages queued while the model worked are not counted). Rewound messages are not shown and are not prompts; the tokens they cost still count.
+- **Forks**: `/fork` copies the original session's whole journal into the new one. Records older than the new session's creation time are inherited: they are shown, their prompts are not listed again, and their model calls are the original's own, counted there only and greyed out in the fork's usage details.
+- **Incremental index**: a session changes when the mtime or size of `session.json`, `config.json`, `task.md`, `log/journal.jsonl` or `.state/meta.json` does.
+
 ## Domain and filtering invariants
 
-The normalized model uses `agent = claude | codex | antigravity | grok | deepseek` and `origin = history | conversation | both`. `origin` describes where a prompt was observed, not which product produced it. Agent identity is part of every stable ID, session route, deduplication key, and cache key. Equal session IDs or prompt text from different products never collide or deduplicate.
+The normalized model uses `agent = claude | codex | antigravity | grok | deepseek | freehand` and `origin = history | conversation | both`. `origin` describes where a prompt was observed, not which product produced it. Agent identity is part of every stable ID, session route, deduplication key, and cache key. Equal session IDs or prompt text from different products never collide or deduplicate.
 
 For the All filter, prompt count, session count, and every normalized token component equal the sum of the shown products; a source turned off in Settings is not scanned and counts nowhere. Project count is the set union of `cwd` paths. Merged project navigation never removes the agent identity from its prompts and sessions.
 
@@ -222,6 +247,16 @@ output = outputTokens
 reasoningOutput = reasoningTokens
 ```
 
+A Freehand `model_call` is the opposite: `input_tokens` includes cache reads and cache writes, and `output_tokens` includes reasoning:
+
+```text
+uncachedInput = input_tokens - cached_tokens - cache_write_tokens
+cacheRead = cached_tokens
+cacheCreation = cache_write_tokens
+output = output_tokens
+reasoningOutput = reasoning_tokens
+```
+
 Codex `input_tokens` already includes cached input. Copied fork/resume/sub-agent usage is removed with a stable event fingerprint independent of file path, a new session ID, and the line timestamp, which Codex rewrites when it copies history (turn id + cumulative usage + the call's usage; older records without those fields fall back to the line timestamp). Cache hit rate is `cacheRead / (uncachedInput + cacheRead)` and displays “—” for a zero denominator.
 
 Per-session usage follows the same deduplication: sessions are visited in start-time order and each call counts in the first session that recorded it, so fork/resume copies stay with the original session and sub-agent calls roll up into their parent session (for Codex, the root conversation). Session totals therefore add up to the global totals.
@@ -242,13 +277,15 @@ Grok Build calls with a recorded cost (Grok CLI 1.x) use it. The rest are priced
 
 DeepSeek Harness calls to DeepSeek's own models are priced at the [DeepSeek API](https://api-docs.deepseek.com/quick_start/pricing) list prices, read on 2026-12-09, always at the peak (standard) rate: off-peak calls are actually billed at half price. DeepSeek V4.1 Flash (`deepseek-flash`, and the older names `deepseek-v4-flash` and `deepseek-v4.1-flash`) costs $0.30 / $0.006 / $1.20 per million uncached input / cache-hit / output tokens; `deepseek-v4-pro` costs $1.32 / $0.044 / $3.96. DeepSeek bills no cache writes, so any reported are priced as uncached input. Claude, OpenAI and Gemini models reached through other providers use their own tables.
 
-Cache schema **v10** (v10 adds the Grok Build source and the estimated / recorded-cost usage flags, so the first launch after upgrading rebuilds the index once) is agent-aware and stores per-file parsed results keyed by product and file identity. Unchanged `mtime` and file-length fingerprints are reused; changed, added, removed, reconfigured, or old-schema entries are rebuilt; Grok Build session directories and desktop sessions use their own fingerprints (see [Grok Build compatibility](#grok-build-compatibility)). The cache lives in this application's data directory and may contain derived prompt text, summaries, and usage.
+Freehand calls are priced from the Claude, OpenAI, Gemini and DeepSeek tables above by the model that ran, not by the `cost_usd` the journal records, so every source's cost is measured the same way; long-context rates apply per call. A model name first loses its `provider/` and gateway prefix and its `@…` and `:…` suffixes (`my-gateway-claude-opus-5-5` is priced as `claude-opus-5-5`). Models in no table show “—”.
+
+Cache schema **v10** (v10 adds the Grok Build source and the estimated / recorded-cost usage flags, so the first launch after upgrading rebuilds the index once) is agent-aware and stores per-file parsed results keyed by product and file identity. Unchanged `mtime` and file-length fingerprints are reused; changed, added, removed, reconfigured, or old-schema entries are rebuilt; Grok Build session directories and desktop sessions use their own fingerprints (see [Grok Build compatibility](#grok-build-compatibility)), and so do Freehand session directories (see [Freehand compatibility](#freehand-compatibility)). The cache lives in this application's data directory and may contain derived prompt text, summaries, and usage.
 
 The index builds on a background thread and reports progress while other queries wait for the same build. The toolbar refresh and ⌘/Ctrl+R re-parse only files whose fingerprint changed; the full rebuild in Settings ignores the cache. The previous index stays available while a rebuild runs.
 
-Full-text conversation search builds no index: each search streams the session files in the current scope in parallel, prefilters raw lines with a case-insensitive byte search, and parses only matching lines. It covers user messages, assistant replies, thinking summaries, and tool-call inputs; tool results (file contents, command output) and injected developer/system or `AGENTS.md` context never match. Grok Build conversations live in databases and DeepSeek Harness logs are compressed, so their messages are matched one by one as the detail view shows them, covering the same user messages, replies, thinking and tool-call inputs. Every keyword must appear in the same message. At most 20 hits per session and 300 in total are returned, with a notice when results are truncated.
+Full-text conversation search builds no index: each search streams the session files in the current scope in parallel, prefilters raw lines with a case-insensitive byte search, and parses only matching lines. It covers user messages, assistant replies, thinking summaries, and tool-call inputs; tool results (file contents, command output) and injected developer/system or `AGENTS.md` context never match. Grok Build conversations live in databases, DeepSeek Harness logs are compressed and a Freehand session is a directory, so their messages are matched one by one as the detail view shows them, covering the same user messages, replies, thinking and tool-call inputs. Every keyword must appear in the same message. At most 20 hits per session and 300 in total are returned, with a notice when results are truncated.
 
-The application does not read Codex `auth.json`, does not use private Codex SQLite tables as its primary source, reads no Antigravity credentials, SQLite or protobuf files, opens Grok Build's SQLite databases (`session.sqlite`, `state.vscdb`, `store.db`) read-only and reads only the keys a conversation needs, reads no Grok Build credentials and calls no Grok Build account API, reads only DeepSeek Harness session logs (no lock file, configuration or credentials), makes no history upload or telemetry request, never writes under `~/.gemini`, `~/.grok`, `~/.cursor`, `~/.dsh` or the desktop app's data directory, and never deletes data under any product's root. The only write into `~/.claude` is a session import the user confirmed, which touches only session files below `projects/<dir>/`, overwrites same-named files and never deletes anything. Beyond that it writes only its own settings, index cache, window state, Markdown files explicitly exported by the user, external-session Markdown the user chose to keep (inside the app's data directory), and its own application files when the user installs an update. Its only network traffic is the update check and download from this repository's GitHub Releases, which carries no history; the automatic check can be turned off in Settings. Links inside conversations open in the system browser only when clicked; remote images in local conversations load directly, while those in external sessions show as links.
+The application does not read Codex `auth.json`, does not use private Codex SQLite tables as its primary source, reads no Antigravity credentials, SQLite or protobuf files, opens Grok Build's SQLite databases (`session.sqlite`, `state.vscdb`, `store.db`) read-only and reads only the keys a conversation needs, reads no Grok Build credentials and calls no Grok Build account API, reads only DeepSeek Harness session logs (no lock file, configuration or credentials), reads only Freehand's `sessions/` (not `trash/`, `trace/` or credentials), makes no history upload or telemetry request, never writes under `~/.gemini`, `~/.grok`, `~/.cursor`, `~/.dsh`, `~/.freehand` or the desktop app's data directory, and never deletes data under any product's root. The only write into `~/.claude` is a session import the user confirmed, which touches only session files below `projects/<dir>/`, overwrites same-named files and never deletes anything. Beyond that it writes only its own settings, index cache, window state, Markdown files explicitly exported by the user, external-session Markdown the user chose to keep (inside the app's data directory), and its own application files when the user installs an update. Its only network traffic is the update check and download from this repository's GitHub Releases, which carries no history; the automatic check can be turned off in Settings. Links inside conversations open in the system browser only when clicked; remote images in local conversations load directly, while those in external sessions show as links.
 
 ## Importing Claude Code sessions
 
@@ -270,7 +307,7 @@ projects/<project dir>/<session id>/      ← side directory: tool-results/*.txt
 
 A single-conversation Markdown file that someone else exported with this app (the conversation view's "Export Markdown") can be read through **Import Markdown** on the sidebar's "External sessions" page; several files can be picked at once. They never become local sessions.
 
-- **Accepted files**: single-conversation exports (titled "# Conversation Export" or "# 对话导出"), with English or Chinese labels, from Claude Code, Codex, Antigravity, Grok Build or DeepSeek Harness. The per-session files of a multi-file batch export use the same format and can be imported too; a merged batch export, index.md, prompt exports and search-result exports are rejected with a reason.
+- **Accepted files**: single-conversation exports (titled "# Conversation Export" or "# 对话导出"), with English or Chinese labels, from Claude Code, Codex, Antigravity, Grok Build, DeepSeek Harness or Freehand. The per-session files of a multi-file batch export use the same format and can be imported too; a merged batch export, index.md, prompt exports and search-result exports are rejected with a reason.
 - **Detailed and brief**: files merge by product + session ID. A file with thinking, tool calls, tool results or attachments is the detailed version, anything else the brief one; importing the same version again replaces it. "Full" shows the detailed version; "Dialogue only" shows the brief version, or, without one, the detailed version minus thinking, tool calls, tool results and attachments (the same rule as exporting with "Include tool calls & thinking" unticked). With only the brief version, only the dialogue is available.
 - **Fidelity**: messages show the minute-level time printed in the file; several text blocks of one message merge into one; tool-call inputs are restored as JSON and render semantically; tool results name their tool (inferred from call order for older exports); tool results and attachments keep the exported full text without the display clip used for local sessions. Exports carry no per-call usage, so the token usage panel is hidden and only the file header's token total and estimated cost are shown.
 - **Temporary or kept**: imports live in memory and disappear when the app quits. "Keep" copies the original Markdown into `external_sessions/<agent>-<session id>/` under the app's data directory and loads it on the next launch; importing a new version of a kept session writes it there too. "Delete" removes the entry and, for a kept one, that directory.
@@ -305,7 +342,7 @@ pnpm exec tsc --noEmit
 pnpm build
 ```
 
-Tests use synthetic fixtures only; Grok Build's databases and DeepSeek Harness's compressed logs are generated in a temporary directory by the tests. Real Claude/Codex data is allowed solely for a read-only smoke test and must never be committed or printed in a report.
+Tests use synthetic fixtures only; Grok Build's databases, DeepSeek Harness's compressed logs and Freehand's session directories are generated in a temporary directory by the tests. Real Claude/Codex data is allowed solely for a read-only smoke test and must never be committed or printed in a report.
 
 ## License
 

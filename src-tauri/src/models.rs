@@ -14,16 +14,19 @@ pub enum Agent {
     Grok,
     /// DeepSeek Harness (`dsh`): zstd-compressed JSONL session logs under `~/.dsh/sessions`.
     DeepSeek,
+    /// Freehand (`freehand`): one directory per session under `~/.freehand/sessions`.
+    Freehand,
 }
 
 impl Agent {
     /// Every source, in display order.
-    pub const ALL: [Agent; 5] = [
+    pub const ALL: [Agent; 6] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
         Self::Grok,
         Self::DeepSeek,
+        Self::Freehand,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -33,6 +36,7 @@ impl Agent {
             Self::Antigravity => "antigravity",
             Self::Grok => "grok",
             Self::DeepSeek => "deepseek",
+            Self::Freehand => "freehand",
         }
     }
 }
@@ -45,6 +49,7 @@ pub enum AgentFilter {
     Antigravity,
     Grok,
     DeepSeek,
+    Freehand,
     #[default]
     All,
 }
@@ -59,6 +64,7 @@ impl AgentFilter {
                     | (Self::Antigravity, Agent::Antigravity)
                     | (Self::Grok, Agent::Grok)
                     | (Self::DeepSeek, Agent::DeepSeek)
+                    | (Self::Freehand, Agent::Freehand)
             )
     }
 
@@ -70,6 +76,7 @@ impl AgentFilter {
             Agent::Antigravity => Self::Antigravity,
             Agent::Grok => Self::Grok,
             Agent::DeepSeek => Self::DeepSeek,
+            Agent::Freehand => Self::Freehand,
         }
     }
 
@@ -81,6 +88,7 @@ impl AgentFilter {
             Self::Antigravity => Some(Agent::Antigravity),
             Self::Grok => Some(Agent::Grok),
             Self::DeepSeek => Some(Agent::DeepSeek),
+            Self::Freehand => Some(Agent::Freehand),
             Self::All => None,
         }
     }
@@ -691,6 +699,8 @@ pub struct SettingsInput {
     pub cursor_app_data_dir: String,
     /// DeepSeek Harness; empty means `DSH_HOME`, then `~/.dsh`.
     pub dsh_data_dir: String,
+    /// Freehand; empty means `FREEHAND_HOME`, then `~/.freehand`.
+    pub freehand_data_dir: String,
     /// Sources the user turned off: not scanned, and absent from every filter, statistic and
     /// search. Empty means every source is shown. Unknown names (a newer version's sources) are
     /// dropped rather than failing the whole file.
@@ -732,6 +742,8 @@ pub struct SettingsView {
     #[serde(default)]
     pub dsh_data_dir: String,
     #[serde(default)]
+    pub freehand_data_dir: String,
+    #[serde(default)]
     pub hidden_agents: Vec<Agent>,
     pub history_file: String,
     pub projects_dir: String,
@@ -750,6 +762,7 @@ pub struct ResolvedPaths {
     pub gemini: ResolvedGeminiPaths,
     pub grok: ResolvedGrokPaths,
     pub deepseek: ResolvedDeepSeekPaths,
+    pub freehand: ResolvedFreehandPaths,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -812,6 +825,18 @@ pub struct ResolvedDeepSeekPaths {
     /// `~/.dsh`.
     pub root: String,
     /// `sessions`, one directory per working directory, one per session below it.
+    pub sessions: String,
+    pub root_exists: bool,
+    pub sessions_exists: bool,
+}
+
+/// Where the Freehand source reads.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedFreehandPaths {
+    /// `~/.freehand`.
+    pub root: String,
+    /// `sessions`, one directory per session.
     pub sessions: String,
     pub root_exists: bool,
     pub sessions_exists: bool,

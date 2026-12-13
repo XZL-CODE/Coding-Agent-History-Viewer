@@ -67,6 +67,39 @@ export const Input = forwardRef<
 ));
 Input.displayName = "Input";
 
+/* ----------------------------- Switch ----------------------------- */
+
+/** 开关：`role="switch"` 的按钮，点击由调用方处理 */
+export function Switch({
+  checked,
+  className,
+  ...props
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "role"> & {
+  checked: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      className={cn(
+        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-60",
+        checked ? "bg-accent" : "bg-muted/45",
+        className
+      )}
+      {...props}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "h-4 w-4 rounded-full bg-white shadow transition-transform",
+          checked ? "translate-x-[18px]" : "translate-x-0.5"
+        )}
+      />
+    </button>
+  );
+}
+
 /* ----------------------------- Card ----------------------------- */
 
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -112,6 +145,7 @@ type BadgeTone =
   | "info"
   | "grok"
   | "deepseek"
+  | "freehand"
   | "outline";
 
 const badgeTones: Record<BadgeTone, string> = {
@@ -123,6 +157,7 @@ const badgeTones: Record<BadgeTone, string> = {
   info: "bg-info/15 text-info",
   grok: "bg-grok/15 text-grok",
   deepseek: "bg-deepseek/15 text-deepseek",
+  freehand: "bg-freehand/15 text-freehand",
   outline: "border border-border text-muted",
 };
 

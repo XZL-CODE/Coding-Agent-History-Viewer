@@ -9,7 +9,8 @@ use cc_history_viewer_lib::models::{
     Agent, AgentFilter, PromptOrigin, SessionSummary, UsagePeriod, UsageReportQuery,
 };
 use cc_history_viewer_lib::state::{
-    ClaudeDataPaths, CodexDataPaths, DataPaths, DeepSeekDataPaths, GeminiDataPaths, GrokDataPaths,
+    ClaudeDataPaths, CodexDataPaths, DataPaths, DeepSeekDataPaths, FreehandDataPaths,
+    GeminiDataPaths, GrokDataPaths,
 };
 use cc_history_viewer_lib::{usage_detail, usage_report};
 use ruzstd::encoding::{compress_to_vec, CompressionLevel};
@@ -408,6 +409,7 @@ impl Tree {
                 missing.join("cursor-app"),
             ),
             deepseek: DeepSeekDataPaths::under(dsh),
+            freehand: FreehandDataPaths::under(missing.join("freehand")),
             hidden_agents: Vec::new(),
         };
         Self { root, paths }
