@@ -181,6 +181,44 @@ impl DataPaths {
     pub fn shows(&self, agent: Agent) -> bool {
         !self.hidden_agents.contains(&agent)
     }
+
+    /// Whether this machine has a place where the source keeps its history. Turned-off sources
+    /// count too: their data is still on the machine.
+    pub fn source_found(&self, agent: Agent) -> bool {
+        match agent {
+            Agent::Claude => self.claude.history.is_file() || self.claude.projects.is_dir(),
+            Agent::Codex => {
+                self.codex.history.is_file()
+                    || self.codex.sessions.is_dir()
+                    || self.codex.archived_sessions.is_dir()
+            }
+            Agent::Antigravity => {
+                self.gemini.antigravity_history.is_file()
+                    || self.gemini.antigravity_brain.is_dir()
+                    || self.gemini.gemini_tmp.is_dir()
+            }
+            Agent::Grok => {
+                self.grok.grok_root.is_dir()
+                    || self.grok.cursor_roots.iter().any(|root| root.is_dir())
+                    || self.grok.desktop_db().is_file()
+            }
+            // Profiles keep their own `sessions/` below the root.
+            Agent::DeepSeek => self.deepseek.root.is_dir(),
+            Agent::Freehand => self.freehand.sessions.is_dir(),
+        }
+    }
+
+    /// The directory named for a source when none of them has any history.
+    pub fn source_root(&self, agent: Agent) -> &Path {
+        match agent {
+            Agent::Claude => &self.claude.root,
+            Agent::Codex => &self.codex.root,
+            Agent::Antigravity => &self.gemini.root,
+            Agent::Grok => &self.grok.grok_root,
+            Agent::DeepSeek => &self.deepseek.root,
+            Agent::Freehand => &self.freehand.root,
+        }
+    }
 }
 
 /// Environment the data roots default from; [`resolve_from_settings`] reads the real one.
@@ -420,6 +458,40 @@ pub fn resolve_data_paths(app: &AppHandle) -> Result<DataPaths, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_single_source_counts_as_found() {
+        let home = std::env::temp_dir().join(format!(
+            "cc-history-state-sources-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&home).unwrap();
+        let paths = resolve_from_settings_with(&SettingsInput::default(), None, Some(home.clone()))
+            .unwrap();
+        assert!(Agent::ALL.iter().all(|&agent| !paths.source_found(agent)));
+        assert_eq!(paths.source_root(Agent::Freehand), home.join(".freehand"));
+
+        // A Freehand-only machine: no Claude Code or Codex history at all.
+        fs::create_dir_all(home.join(".freehand").join("sessions")).unwrap();
+        let found: Vec<Agent> = Agent::ALL
+            .into_iter()
+            .filter(|&agent| paths.source_found(agent))
+            .collect();
+        assert_eq!(found, [Agent::Freehand]);
+
+        // Turned-off sources still count as found.
+        let mut hidden = paths.clone();
+        hidden.hidden_agents = vec![Agent::Freehand];
+        assert!(hidden.source_found(Agent::Freehand));
+
+        fs::create_dir_all(home.join(".dsh")).unwrap();
+        assert!(paths.source_found(Agent::DeepSeek));
+        let _ = fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn old_settings_shape_migrates_with_empty_codex_dir() {

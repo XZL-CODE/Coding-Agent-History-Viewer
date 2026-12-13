@@ -133,7 +133,7 @@ export const zh = {
   refreshFailed: "刷新失败：{error}",
   cannotLoadData: "无法加载数据",
   cannotLoadDataHint:
-    "{error}。请在设置中确认 Claude Code 或 Codex 的数据目录是否正确，然后重试。",
+    "{error}。请在设置的「来源」页签里确认各来源的数据目录是否正确，然后重试。",
   promptCountMetric: "Prompt 数量",
   rangeLabel: "统计范围",
   rangeCustom: "自定义",

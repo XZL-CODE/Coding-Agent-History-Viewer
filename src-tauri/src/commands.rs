@@ -109,15 +109,16 @@ impl ProgressReporter {
 /// Build (or incrementally refresh) the index on the blocking thread pool.
 async fn build_index(app: &AppHandle, force: bool) -> Result<AppIndex, String> {
     let paths = resolve_data_paths(app)?;
-    let claude_exists = paths.claude.history.is_file() || paths.claude.projects.is_dir();
-    let codex_exists = paths.codex.history.is_file()
-        || paths.codex.sessions.is_dir()
-        || paths.codex.archived_sessions.is_dir();
-    if !claude_exists && !codex_exists {
+    // Any one source is enough: a machine may have only Freehand, Grok Build or DeepSeek
+    // Harness installed.
+    if !Agent::ALL.iter().any(|&agent| paths.source_found(agent)) {
+        let checked: Vec<String> = Agent::ALL
+            .iter()
+            .map(|&agent| paths.source_root(agent).display().to_string())
+            .collect();
         return Err(format!(
-            "No Claude or Codex history source was found (checked {} and {}).",
-            paths.claude.root.display(),
-            paths.codex.root.display()
+            "No history was found for any source (checked {})",
+            checked.join(", ")
         ));
     }
     cleanup_legacy_cache(app);

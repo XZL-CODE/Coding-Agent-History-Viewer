@@ -37,6 +37,7 @@ Coding Agent History Viewer is a Tauri desktop application that scans Claude Cod
 - Stream JSONL line by line, scan files in parallel, and reuse a per-file `mtime` cache. The index builds on a background thread with live progress; refresh re-parses only changed files, and a full rebuild lives in Settings.
 - Search is its own route so the back button returns to results; window position and size are remembered; drag the sidebar's right edge to widen it (220–520 px, remembered; double-click resets), and with up to five sources shown they fit on one row with All from about 510 px, while six sit in four columns on two rows from about 470 px (narrower, they sit in two columns, All taking its own last row when an even number of sources is shown); the theme can follow the system.
 - **In-app updates**: checks GitHub for a newer version at startup and on every hour while the app is open (can be turned off in Settings) and shows it in the toolbar; "Update now" downloads it, verifies its signature, installs it and reopens the app. See [In-app updates](#in-app-updates).
+- Any one product is enough to build the index (for example, only Freehand); a product whose data directory is missing does not stop the others from loading.
 - Continue working when any product's data directory is absent.
 
 ## Keyboard shortcuts

@@ -134,7 +134,7 @@ export const en: Record<keyof typeof zh, string> = {
   refreshFailed: "Refresh failed: {error}",
   cannotLoadData: "Cannot load data",
   cannotLoadDataHint:
-    "{error}. Check the Claude Code or Codex data directories in Settings, then retry.",
+    "{error}. Check each source's data directory on the Sources tab in Settings, then retry.",
   promptCountMetric: "Prompt count",
   rangeLabel: "Range",
   rangeCustom: "Custom",

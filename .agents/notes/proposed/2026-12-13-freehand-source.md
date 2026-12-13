@@ -72,8 +72,6 @@ Status: proposed
 - 格式跟着 Freehand 版本走，目前只核对过 0.1.5。新的 `kind` 会被忽略，不影响已有记录的读取。
 - 判断会话是否变化只看 `session.json`、`config.json`、`task.md`、`log/journal.jsonl`、`.state/meta.json`。输出文件
   写完后不再变，所以不在其中；输出文件事后被删时，详情改用 transcript 回退，不需要重建索引。
-- 只装了 Freehand、没有 Claude Code 与 Codex 数据的机器，建立索引时仍会报「找不到 Claude 或 Codex 历史」。这是
-  各新增来源共有的既有限制，本 Note 不处理。
 
 ## Verification
 
