@@ -5,7 +5,8 @@ use crate::parser::{self, ConvFileResult, RawPrompt, SubagentInfo, UsageEntry};
 use crate::pricing;
 use crate::state::DataPaths;
 use crate::{
-    antigravity_parser, codex_parser, deepseek_parser, gemini_parser, grok_parser, grok_usage,
+    antigravity_parser, codex_parser, deepseek_parser, freehand_parser, gemini_parser, grok_parser,
+    grok_usage,
 };
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use rayon::prelude::*;
@@ -328,7 +329,7 @@ fn build(
                     Agent::Codex => codex_parser::parse_history(path),
                     Agent::Antigravity => antigravity_parser::parse_history(path),
                     Agent::Grok => grok_parser::parse_history(path),
-                    Agent::DeepSeek => Vec::new(),
+                    Agent::DeepSeek | Agent::Freehand => Vec::new(),
                 }
             }
         };
@@ -470,6 +471,7 @@ fn parse_files_parallel(
                 Agent::Antigravity => antigravity_parser::parse_file(&spec.path),
                 Agent::Grok => grok_parser::parse_file(&spec.path),
                 Agent::DeepSeek => deepseek_parser::parse_file(&spec.path),
+                Agent::Freehand => freehand_parser::parse_file(&spec.path),
             };
             report(1);
             result.map(|result| (key, fingerprint, result))
@@ -534,6 +536,20 @@ fn collect_source_files(paths: &DataPaths) -> Vec<FileSpec> {
                     agent: Agent::DeepSeek,
                     path,
                     fingerprint: None,
+                }),
+        );
+    }
+    if paths.shows(Agent::Freehand) {
+        files.extend(
+            freehand_parser::collect_files(&paths.freehand)
+                .into_iter()
+                .map(|file| FileSpec {
+                    agent: Agent::Freehand,
+                    path: file.path,
+                    fingerprint: Some(FileFingerprint {
+                        mtime_ns: file.signature.0,
+                        len: file.signature.1,
+                    }),
                 }),
         );
     }
@@ -1303,6 +1319,27 @@ fn build_sessions(
 }
 
 /// Last path component, accepting both `/` and `\` so Windows working directories get a name.
+/// Sessions from every folder, newest first, capped at `limit`. `project` narrows the list to
+/// one folder. Sessions that started at the same moment keep their index order, so a larger
+/// limit only appends to what a smaller one returned.
+pub fn recent_sessions(
+    sessions: &[SessionSummary],
+    filter: AgentFilter,
+    project: Option<&str>,
+    limit: usize,
+) -> RecentSessions {
+    let mut matching: Vec<&SessionSummary> = sessions
+        .iter()
+        .filter(|session| filter.includes(session.agent))
+        .filter(|session| project.map_or(true, |path| session.project == path))
+        .collect();
+    matching.sort_by_key(|session| std::cmp::Reverse(session.started_at));
+    RecentSessions {
+        total: matching.len(),
+        sessions: matching.into_iter().take(limit).cloned().collect(),
+    }
+}
+
 pub(crate) fn project_name(path: &str) -> String {
     let trimmed = path.trim_end_matches(['/', '\\']);
     trimmed
@@ -2326,6 +2363,60 @@ mod tests {
             "-Users-you-Desktop------claude-code"
         );
         assert_eq!(encode_claude_project_dir("C:\\work"), "C--work");
+    }
+
+    fn session(agent: Agent, id: &str, project: &str, started_at: i64) -> SessionSummary {
+        SessionSummary {
+            agent,
+            session_id: id.to_string(),
+            project: project.to_string(),
+            title: id.to_string(),
+            started_at,
+            ended_at: started_at,
+            message_count: 1,
+            git_branch: None,
+            cli_version: None,
+            source: None,
+            models: Vec::new(),
+            usage: SessionUsage::default(),
+        }
+    }
+
+    #[test]
+    fn recent_sessions_span_folders_newest_first_with_filters_and_limit() {
+        let sessions = vec![
+            session(Agent::Claude, "old", "/synthetic/a", 100),
+            session(Agent::Codex, "newest", "/synthetic/b", 400),
+            session(Agent::Claude, "tie-first", "/synthetic/b", 300),
+            session(Agent::Freehand, "tie-second", "/synthetic/a", 300),
+        ];
+        let ids = |list: &RecentSessions| -> Vec<String> {
+            list.sessions
+                .iter()
+                .map(|session| session.session_id.clone())
+                .collect()
+        };
+
+        let all = recent_sessions(&sessions, AgentFilter::All, None, 10);
+        assert_eq!(all.total, 4);
+        assert_eq!(ids(&all), ["newest", "tie-first", "tie-second", "old"]);
+
+        // 上限只截断返回的这一批，总数仍是筛选后的全部；更大的上限只在末尾追加
+        let capped = recent_sessions(&sessions, AgentFilter::All, None, 2);
+        assert_eq!(capped.total, 4);
+        assert_eq!(ids(&capped), ["newest", "tie-first"]);
+
+        let claude = recent_sessions(&sessions, AgentFilter::Claude, None, 10);
+        assert_eq!(claude.total, 2);
+        assert_eq!(ids(&claude), ["tie-first", "old"]);
+
+        let folder = recent_sessions(&sessions, AgentFilter::All, Some("/synthetic/a"), 10);
+        assert_eq!(folder.total, 2);
+        assert_eq!(ids(&folder), ["tie-second", "old"]);
+
+        let none = recent_sessions(&sessions, AgentFilter::Codex, Some("/synthetic/a"), 10);
+        assert_eq!(none.total, 0);
+        assert!(none.sessions.is_empty());
     }
 
     #[test]

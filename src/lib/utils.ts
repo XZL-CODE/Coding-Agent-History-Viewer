@@ -12,6 +12,7 @@ export const AGENTS: readonly Agent[] = [
   "antigravity",
   "grok",
   "deepseek",
+  "freehand",
 ];
 
 export function isAgent(value: unknown): value is Agent {

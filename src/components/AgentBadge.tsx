@@ -11,6 +11,7 @@ export const AGENT_LABEL: Record<Agent, DictKey> = {
   antigravity: "agentAntigravity",
   grok: "agentGrok",
   deepseek: "agentDeepSeek",
+  freehand: "agentFreehand",
 };
 const AGENT_TONE = {
   claude: "warning",
@@ -18,6 +19,7 @@ const AGENT_TONE = {
   antigravity: "info",
   grok: "grok",
   deepseek: "deepseek",
+  freehand: "freehand",
 } as const satisfies Record<Agent, string>;
 export const AGENT_DOT: Record<Agent, string> = {
   claude: "bg-warning",
@@ -25,6 +27,7 @@ export const AGENT_DOT: Record<Agent, string> = {
   antigravity: "bg-info",
   grok: "bg-grok",
   deepseek: "bg-deepseek",
+  freehand: "bg-freehand",
 };
 /** 图表里各来源的填充色，与徽章同色 */
 export const AGENT_COLOR: Record<Agent, string> = {
@@ -33,6 +36,7 @@ export const AGENT_COLOR: Record<Agent, string> = {
   antigravity: "var(--info)",
   grok: "var(--grok)",
   deepseek: "var(--deepseek)",
+  freehand: "var(--freehand)",
 };
 
 export function AgentBadge({
@@ -71,6 +75,8 @@ export function AgentFilterControl({
     <div
       className={cn(
         "inline-flex max-w-full items-center rounded-lg border border-border bg-background p-0.5",
+        // 页面里的完整名称放不下一行时折成多行，每行按钮平分宽度；侧栏自带栅格
+        !compact && "flex-wrap [&>button]:flex-auto",
         className
       )}
       role="group"

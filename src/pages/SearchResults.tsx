@@ -145,14 +145,28 @@ export function SearchResults() {
 
   return (
     <div className="page-content pb-10">
-      <header className="sticky top-0 z-10 -mx-2 mb-3 flex min-w-0 items-start justify-between gap-4 border-b border-border bg-background/95 px-2 py-4 backdrop-blur-sm">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-foreground">
-            {t("searchResultsTitle")}
-          </h1>
-          <p className="mt-0.5 truncate text-xs text-muted">{summary}</p>
+      <header className="sticky top-0 z-10 -mx-2 mb-3 border-b border-border bg-background/95 px-2 py-4 backdrop-blur-sm">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-[12rem] flex-1">
+            <h1 className="text-lg font-semibold text-foreground">
+              {t("searchResultsTitle")}
+            </h1>
+            <p className="mt-0.5 truncate text-xs text-muted">{summary}</p>
+          </div>
+          <div className="flex min-w-0 max-w-full items-center gap-2">
+            <span className="shrink-0 text-xs font-medium text-muted max-[1080px]:hidden">
+              {t("searchAgentSource")}
+            </span>
+            <AgentFilterControl
+              value={agent}
+              onChange={setAgent}
+              ariaLabel={t("searchAgentSource")}
+            />
+          </div>
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2">
           <div
-            className="mt-2 inline-flex items-center rounded-lg border border-border bg-surface p-0.5"
+            className="inline-flex items-center rounded-lg border border-border bg-surface p-0.5"
             role="group"
             aria-label={t("searchModeLabel")}
           >
@@ -176,18 +190,6 @@ export function SearchResults() {
                 </button>
               );
             })}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-end gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted max-[1080px]:hidden">
-              {t("searchAgentSource")}
-            </span>
-            <AgentFilterControl
-              value={agent}
-              onChange={setAgent}
-              ariaLabel={t("searchAgentSource")}
-            />
           </div>
           {mode === "prompts" && (
             <Button

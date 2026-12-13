@@ -3,9 +3,16 @@
 /**
  * antigravity = Antigravity CLI 与它接替的 Gemini CLI，两者都存在 ~/.gemini 下；
  * grok = Grok Build（原 Cursor）：TUI、Grok CLI、桌面应用与旧版 Cursor CLI；
- * deepseek = DeepSeek Harness（dsh），会话在 ~/.dsh/sessions 下
+ * deepseek = DeepSeek Harness（dsh），会话在 ~/.dsh/sessions 下；
+ * freehand = Freehand，会话在 ~/.freehand/sessions 下
  */
-export type Agent = "claude" | "codex" | "antigravity" | "grok" | "deepseek";
+export type Agent =
+  | "claude"
+  | "codex"
+  | "antigravity"
+  | "grok"
+  | "deepseek"
+  | "freehand";
 export type AgentFilter = Agent | "all";
 export type PromptOrigin = "history" | "conversation" | "both";
 
@@ -80,6 +87,12 @@ export interface SessionSummary {
   source: string | null;
   models: string[];
   usage: SessionUsage;
+}
+
+/** 跨文件夹的会话列表：返回的这一批，以及筛选条件下的总数 */
+export interface RecentSessions {
+  sessions: SessionSummary[];
+  total: number;
 }
 
 export type BlockKind =
@@ -646,6 +659,8 @@ export interface SettingsInput {
   cursorAppDataDir: string;
   /** DeepSeek Harness 的根目录，留空为 DSH_HOME，再为 ~/.dsh */
   dshDataDir: string;
+  /** Freehand 的根目录，留空为 FREEHAND_HOME，再为 ~/.freehand */
+  freehandDataDir: string;
   /** 用户停用的来源：不扫描，也不出现在任何筛选、统计与搜索里；空为全部显示 */
   hiddenAgents: Agent[];
   historyFile: string;
@@ -707,12 +722,22 @@ export interface ResolvedDeepSeekPaths {
   sessionsExists: boolean;
 }
 
+export interface ResolvedFreehandPaths {
+  /** ~/.freehand */
+  root: string;
+  /** sessions：每个会话一个目录 */
+  sessions: string;
+  rootExists: boolean;
+  sessionsExists: boolean;
+}
+
 export interface ResolvedPaths {
   claude: ResolvedClaudePaths;
   codex: ResolvedCodexPaths;
   gemini: ResolvedGeminiPaths;
   grok: ResolvedGrokPaths;
   deepseek: ResolvedDeepSeekPaths;
+  freehand: ResolvedFreehandPaths;
 }
 
 export interface SettingsView extends SettingsInput {

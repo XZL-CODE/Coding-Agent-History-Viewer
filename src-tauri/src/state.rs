@@ -147,6 +147,23 @@ impl DeepSeekDataPaths {
     }
 }
 
+/// The Freehand source: one directory per session under `~/.freehand/sessions`.
+#[derive(Debug, Clone)]
+pub struct FreehandDataPaths {
+    pub root: PathBuf,
+    /// `sessions/<session id>/`: `session.json`, `config.json`, `log/journal.jsonl`, ...
+    pub sessions: PathBuf,
+}
+
+impl FreehandDataPaths {
+    pub fn under(root: PathBuf) -> Self {
+        Self {
+            sessions: root.join("sessions"),
+            root,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DataPaths {
     pub claude: ClaudeDataPaths,
@@ -154,6 +171,7 @@ pub struct DataPaths {
     pub gemini: GeminiDataPaths,
     pub grok: GrokDataPaths,
     pub deepseek: DeepSeekDataPaths,
+    pub freehand: FreehandDataPaths,
     /// Sources the user turned off in settings; the index does not scan them.
     pub hidden_agents: Vec<Agent>,
 }
@@ -163,6 +181,44 @@ impl DataPaths {
     pub fn shows(&self, agent: Agent) -> bool {
         !self.hidden_agents.contains(&agent)
     }
+
+    /// Whether this machine has a place where the source keeps its history. Turned-off sources
+    /// count too: their data is still on the machine.
+    pub fn source_found(&self, agent: Agent) -> bool {
+        match agent {
+            Agent::Claude => self.claude.history.is_file() || self.claude.projects.is_dir(),
+            Agent::Codex => {
+                self.codex.history.is_file()
+                    || self.codex.sessions.is_dir()
+                    || self.codex.archived_sessions.is_dir()
+            }
+            Agent::Antigravity => {
+                self.gemini.antigravity_history.is_file()
+                    || self.gemini.antigravity_brain.is_dir()
+                    || self.gemini.gemini_tmp.is_dir()
+            }
+            Agent::Grok => {
+                self.grok.grok_root.is_dir()
+                    || self.grok.cursor_roots.iter().any(|root| root.is_dir())
+                    || self.grok.desktop_db().is_file()
+            }
+            // Profiles keep their own `sessions/` below the root.
+            Agent::DeepSeek => self.deepseek.root.is_dir(),
+            Agent::Freehand => self.freehand.sessions.is_dir(),
+        }
+    }
+
+    /// The directory named for a source when none of them has any history.
+    pub fn source_root(&self, agent: Agent) -> &Path {
+        match agent {
+            Agent::Claude => &self.claude.root,
+            Agent::Codex => &self.codex.root,
+            Agent::Antigravity => &self.gemini.root,
+            Agent::Grok => &self.grok.grok_root,
+            Agent::DeepSeek => &self.deepseek.root,
+            Agent::Freehand => &self.freehand.root,
+        }
+    }
 }
 
 /// Environment the data roots default from; [`resolve_from_settings`] reads the real one.
@@ -171,6 +227,7 @@ pub struct DataRootEnv {
     pub codex_home: Option<OsString>,
     pub grok_home: Option<OsString>,
     pub dsh_home: Option<OsString>,
+    pub freehand_home: Option<OsString>,
     pub home: Option<PathBuf>,
     /// The system's application data directory (`~/Library/Application Support`, `%APPDATA%`,
     /// `$XDG_CONFIG_HOME` or `~/.config`).
@@ -243,6 +300,7 @@ pub fn resolve_from_settings_with(
             codex_home,
             grok_home: None,
             dsh_home: None,
+            freehand_home: None,
             config_dir: home.as_ref().map(|home| home.join(".config")),
             home,
         },
@@ -333,6 +391,16 @@ pub fn resolve_from_settings_env(
             .ok_or_else(|| "Unable to locate ~/.dsh; configure dshDataDir.".to_string())?
     };
 
+    let freehand_root = if !settings.freehand_data_dir.trim().is_empty() {
+        PathBuf::from(settings.freehand_data_dir.trim())
+    } else if let Some(path) = env.freehand_home.clone().filter(|path| !path.is_empty()) {
+        PathBuf::from(path)
+    } else {
+        home.as_ref()
+            .map(|path| path.join(".freehand"))
+            .ok_or_else(|| "Unable to locate ~/.freehand; configure freehandDataDir.".to_string())?
+    };
+
     Ok(DataPaths {
         claude: ClaudeDataPaths {
             root: claude_root.clone(),
@@ -349,6 +417,7 @@ pub fn resolve_from_settings_env(
         gemini: GeminiDataPaths::under(gemini_root),
         grok: GrokDataPaths::under(grok_root, cursor_roots, desktop_root),
         deepseek: DeepSeekDataPaths::under(dsh_root),
+        freehand: FreehandDataPaths::under(freehand_root),
         hidden_agents: visible_hidden_agents(&settings.hidden_agents),
     })
 }
@@ -374,6 +443,7 @@ pub fn resolve_from_settings(settings: &SettingsInput) -> Result<DataPaths, Stri
             codex_home: std::env::var_os("CODEX_HOME"),
             grok_home: std::env::var_os("GROK_HOME"),
             dsh_home: std::env::var_os("DSH_HOME"),
+            freehand_home: std::env::var_os("FREEHAND_HOME"),
             home: dirs::home_dir(),
             config_dir: dirs::config_dir(),
         },
@@ -388,6 +458,40 @@ pub fn resolve_data_paths(app: &AppHandle) -> Result<DataPaths, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn any_single_source_counts_as_found() {
+        let home = std::env::temp_dir().join(format!(
+            "cc-history-state-sources-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&home).unwrap();
+        let paths = resolve_from_settings_with(&SettingsInput::default(), None, Some(home.clone()))
+            .unwrap();
+        assert!(Agent::ALL.iter().all(|&agent| !paths.source_found(agent)));
+        assert_eq!(paths.source_root(Agent::Freehand), home.join(".freehand"));
+
+        // A Freehand-only machine: no Claude Code or Codex history at all.
+        fs::create_dir_all(home.join(".freehand").join("sessions")).unwrap();
+        let found: Vec<Agent> = Agent::ALL
+            .into_iter()
+            .filter(|&agent| paths.source_found(agent))
+            .collect();
+        assert_eq!(found, [Agent::Freehand]);
+
+        // Turned-off sources still count as found.
+        let mut hidden = paths.clone();
+        hidden.hidden_agents = vec![Agent::Freehand];
+        assert!(hidden.source_found(Agent::Freehand));
+
+        fs::create_dir_all(home.join(".dsh")).unwrap();
+        assert!(paths.source_found(Agent::DeepSeek));
+        let _ = fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn old_settings_shape_migrates_with_empty_codex_dir() {
@@ -455,6 +559,7 @@ mod tests {
             codex_home: None,
             grok_home: Some(OsString::from("/synthetic/env-grok")),
             dsh_home: None,
+            freehand_home: None,
             home: Some(PathBuf::from("/synthetic/home")),
             config_dir: Some(PathBuf::from("/synthetic/appdata")),
         };
@@ -538,6 +643,40 @@ mod tests {
         assert_eq!(
             explicit.deepseek.root,
             PathBuf::from("/synthetic/setting-dsh")
+        );
+    }
+
+    #[test]
+    fn freehand_root_follows_setting_then_env_then_home() {
+        let mut settings = SettingsInput::default();
+        let env = DataRootEnv {
+            freehand_home: Some(OsString::from("/synthetic/env-freehand")),
+            home: Some(PathBuf::from("/synthetic/home")),
+            config_dir: Some(PathBuf::from("/synthetic/appdata")),
+            ..DataRootEnv::default()
+        };
+        let from_env = resolve_from_settings_env(&settings, &env).unwrap();
+        assert_eq!(
+            from_env.freehand.sessions,
+            PathBuf::from("/synthetic/env-freehand/sessions")
+        );
+        let from_home = resolve_from_settings_env(
+            &settings,
+            &DataRootEnv {
+                freehand_home: None,
+                ..env.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            from_home.freehand.root,
+            PathBuf::from("/synthetic/home/.freehand")
+        );
+        settings.freehand_data_dir = "/synthetic/setting-freehand".to_string();
+        let explicit = resolve_from_settings_env(&settings, &env).unwrap();
+        assert_eq!(
+            explicit.freehand.root,
+            PathBuf::from("/synthetic/setting-freehand")
         );
     }
 

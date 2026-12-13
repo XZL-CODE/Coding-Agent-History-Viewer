@@ -45,6 +45,7 @@ const COST_NOTE: Record<Agent, DictKey> = {
   antigravity: "costNoteAntigravity",
   grok: "costNoteGrok",
   deepseek: "costNoteDeepSeek",
+  freehand: "costNoteFreehand",
 };
 
 /** 本机保存的视图选项；文件夹与模型不保存，它们随数据变化可能已不存在 */

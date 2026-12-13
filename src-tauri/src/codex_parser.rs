@@ -13,6 +13,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 const PROMPT_TRANSITION_DEDUP_WINDOW_MS: u64 = 5 * 60 * 1_000;
+/// First line of the record Codex writes where a `/side` conversation begins.
+const SIDE_CONVERSATION_BOUNDARY: &str = "Side conversation boundary.";
 
 #[derive(Clone, Debug, Default)]
 struct SessionMeta {
@@ -243,7 +245,26 @@ impl RolloutAccumulator {
         timestamp: Option<i64>,
     ) {
         match payload.get("type").and_then(Value::as_str).unwrap_or("") {
-            "user_message" => self.process_event_user(line_no, payload, timestamp),
+            "user_message" => {
+                let text = nonempty_string(payload.get("message")).unwrap_or_default();
+                let has_images = value_is_nonempty_array(payload.get("images"))
+                    || value_is_nonempty_array(payload.get("local_images"));
+                self.process_event_user(line_no, payload, text, has_images, timestamp);
+            }
+            // Paginated rollouts no longer write `user_message`; the user's input arrives as a
+            // completed `UserMessage` item instead. Other completed items repeat what the
+            // `response_item` records already hold, so they are ignored.
+            "item_completed" => {
+                if let Some(message) = user_message_item(payload) {
+                    self.process_event_user(
+                        line_no,
+                        message.item,
+                        message.text,
+                        message.has_images,
+                        timestamp,
+                    );
+                }
+            }
             "agent_message" => self.process_event_assistant(line_no, payload, timestamp),
             "task_started" => {
                 if let Some(turn_id) = nonempty_string(payload.get("turn_id")) {
@@ -255,10 +276,16 @@ impl RolloutAccumulator {
         }
     }
 
-    fn process_event_user(&mut self, line_no: usize, payload: &Value, timestamp: Option<i64>) {
-        let mut text = nonempty_string(payload.get("message")).unwrap_or_default();
-        let has_images = value_is_nonempty_array(payload.get("images"))
-            || value_is_nonempty_array(payload.get("local_images"));
+    /// A real user prompt. `id_source` is the record whose `id` names the message: the payload
+    /// of a `user_message` event, or the item of a completed `UserMessage`.
+    fn process_event_user(
+        &mut self,
+        line_no: usize,
+        id_source: &Value,
+        mut text: String,
+        has_images: bool,
+        timestamp: Option<i64>,
+    ) {
         if text.trim().is_empty() && has_images {
             text = "[Image]".to_string();
         }
@@ -279,7 +306,7 @@ impl RolloutAccumulator {
             self.event_user_messages.push(PendingMessage {
                 line_no,
                 message: chat_message(
-                    stable_message_id("event-user", timestamp, payload),
+                    stable_message_id("event-user", timestamp, id_source),
                     "user",
                     ts,
                     blocks,
@@ -1058,6 +1085,53 @@ pub(crate) fn message_content_text(content: Option<&Value>, accepted_types: &[&s
     }
 }
 
+/// The user's input in an `item_completed` event whose item is a `UserMessage`.
+pub(crate) struct UserMessageItem<'a> {
+    /// The item itself; its `id` names the message.
+    pub item: &'a Value,
+    /// The text inputs joined as Codex joins them for the legacy `user_message` event.
+    pub text: String,
+    pub has_images: bool,
+}
+
+pub(crate) fn user_message_item(payload: &Value) -> Option<UserMessageItem<'_>> {
+    let item = payload.get("item")?;
+    if item.get("type").and_then(Value::as_str) != Some("UserMessage") {
+        return None;
+    }
+    let inputs = item.get("content").and_then(Value::as_array);
+    let text = inputs
+        .into_iter()
+        .flatten()
+        .filter(|input| input_type(input) == "text")
+        .filter_map(|input| input.get("text").and_then(Value::as_str))
+        .collect::<String>();
+    let has_images = inputs
+        .into_iter()
+        .flatten()
+        .any(|input| matches!(input_type(input), "image" | "local_image"));
+    Some(UserMessageItem {
+        item,
+        text,
+        has_images,
+    })
+}
+
+fn input_type(input: &Value) -> &str {
+    input.get("type").and_then(Value::as_str).unwrap_or("")
+}
+
+/// Text parts Codex adds around an attached image or audio clip in the model input
+/// (`<image name=[Image #1] path="…">`, `<image>`, `</image>` and the audio equivalents).
+/// They label the media part next to them and are not something the user typed.
+fn is_media_label(text: &str) -> bool {
+    let text = text.trim();
+    let named_open = |prefix: &str| text.starts_with(prefix) && text.ends_with('>');
+    matches!(text, "<image>" | "</image>" | "<audio>" | "</audio>")
+        || named_open("<image name=")
+        || named_open("<audio name=")
+}
+
 pub(crate) fn legacy_user_content(content: Option<&Value>) -> Option<String> {
     let parts: Vec<String> = match content {
         Some(Value::String(text)) => sanitize_legacy_user_text(text).into_iter().collect(),
@@ -1070,6 +1144,7 @@ pub(crate) fn legacy_user_content(content: Option<&Value>) -> Option<String> {
                 )
             })
             .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .filter(|text| !is_media_label(text))
             .filter_map(sanitize_legacy_user_text)
             .collect(),
         _ => Vec::new(),
@@ -1081,6 +1156,11 @@ pub(crate) fn legacy_user_content(content: Option<&Value>) -> Option<String> {
 fn sanitize_legacy_user_text(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
+        return None;
+    }
+    // `/side` starts a side conversation with a user-role record that separates the inherited
+    // history from the new turns; it is injected, not typed.
+    if trimmed.lines().next().map(str::trim) == Some(SIDE_CONVERSATION_BOUNDARY) {
         return None;
     }
     let lower = trimmed.to_ascii_lowercase();
@@ -1589,6 +1669,210 @@ mod tests {
         let result = parse_rollout_file(&file.0).unwrap();
         assert!(result.is_subagent);
         assert_eq!(result.source.as_deref(), Some("subagent"));
+    }
+
+    fn rollout_lines(lines: &[Value]) -> String {
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    }
+
+    fn record(timestamp: &str, kind: &str, payload: Value) -> Value {
+        serde_json::json!({ "timestamp": timestamp, "type": kind, "payload": payload })
+    }
+
+    fn user_record(timestamp: &str, parts: &[Value]) -> Value {
+        record(
+            timestamp,
+            "response_item",
+            serde_json::json!({ "type": "message", "role": "user", "content": parts }),
+        )
+    }
+
+    fn input_text(text: &str) -> Value {
+        serde_json::json!({ "type": "input_text", "text": text })
+    }
+
+    fn completed_user_message(timestamp: &str, id: &str, inputs: Value) -> Value {
+        record(
+            timestamp,
+            "event_msg",
+            serde_json::json!({
+                "type": "item_completed",
+                "thread_id": "thread-paginated",
+                "turn_id": "turn-1",
+                "item": { "type": "UserMessage", "id": id, "content": inputs },
+            }),
+        )
+    }
+
+    #[test]
+    fn paginated_rollout_reads_prompts_from_completed_user_messages() {
+        const ID: &str = "abababab-abab-abab-abab-abababababab";
+        let image_prompt = "[Image #1] 这张图里的按钮为什么错位";
+        let lines = [
+            record(
+                "2026-12-10T08:00:00Z",
+                "session_meta",
+                serde_json::json!({ "id": ID, "cwd": "/synthetic/paginated", "source": "cli" }),
+            ),
+            user_record(
+                "2026-12-10T08:00:01Z",
+                &[input_text(
+                    "<environment_context>\n<cwd>/synthetic/paginated</cwd>\n</environment_context>",
+                )],
+            ),
+            // The model input labels the attached image with text parts around it.
+            user_record(
+                "2026-12-10T08:00:02.000Z",
+                &[
+                    input_text("<image name=[Image #1] path=\"/synthetic/shot.png\">"),
+                    serde_json::json!({ "type": "input_image", "image_url": "data:image/png;base64,AAAA" }),
+                    input_text("</image>"),
+                    input_text(image_prompt),
+                ],
+            ),
+            completed_user_message(
+                "2026-12-10T08:00:02.010Z",
+                "user-item-1",
+                serde_json::json!([
+                    { "type": "text", "text": image_prompt, "text_elements": [
+                        { "byte_range": { "start": 0, "end": 10 }, "placeholder": "[Image #1]" }
+                    ] },
+                    { "type": "local_image", "path": "/synthetic/shot.png" },
+                ]),
+            ),
+            record(
+                "2026-12-10T08:00:05Z",
+                "response_item",
+                serde_json::json!({ "type": "message", "role": "assistant", "content": [
+                    { "type": "output_text", "text": "按钮的父容器没有设置对齐。" }
+                ] }),
+            ),
+            // A completed agent message repeats the response item above; it is not shown twice.
+            record(
+                "2026-12-10T08:00:05.010Z",
+                "event_msg",
+                serde_json::json!({
+                    "type": "item_completed",
+                    "thread_id": "thread-paginated",
+                    "turn_id": "turn-1",
+                    "item": { "type": "AgentMessage", "id": "agent-item-1", "content": [
+                        { "type": "Text", "text": "按钮的父容器没有设置对齐。" }
+                    ] },
+                }),
+            ),
+            user_record("2026-12-10T08:01:00.000Z", &[input_text("第二个问题")]),
+            completed_user_message(
+                "2026-12-10T08:01:00.010Z",
+                "user-item-2",
+                serde_json::json!([
+                    { "type": "text", "text": "第二个", "text_elements": [] },
+                    { "type": "text", "text": "问题", "text_elements": [] },
+                ]),
+            ),
+            completed_user_message(
+                "2026-12-10T08:02:00Z",
+                "user-item-3",
+                serde_json::json!([{ "type": "image", "image_url": "https://example.invalid/a.png" }]),
+            ),
+        ];
+        let file = TestFile::new(
+            &format!("rollout-2026-12-10T08-00-00-{ID}"),
+            &rollout_lines(&lines),
+        );
+
+        let result = parse_rollout_file(&file.0).unwrap();
+        let prompts: Vec<&str> = result
+            .user_prompts
+            .iter()
+            .map(|prompt| prompt.text.as_str())
+            .collect();
+        assert_eq!(prompts, [image_prompt, "第二个问题", "[Image]"]);
+        assert_eq!(result.first_prompt, image_prompt);
+        assert_eq!(result.message_count, 4);
+
+        let detail = parse_rollout_detail(&file.0).unwrap();
+        let users: Vec<&ChatMessage> = detail
+            .messages
+            .iter()
+            .filter(|message| message.role == "user")
+            .collect();
+        assert_eq!(users.len(), 3);
+        assert_eq!(users[0].uuid, "user-item-1");
+        let kinds: Vec<&str> = users[0]
+            .blocks
+            .iter()
+            .map(|block| block.kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["text", "image"]);
+        assert_eq!(users[0].blocks[0].text.as_deref(), Some(image_prompt));
+        assert!(!detail.messages.iter().any(|message| {
+            message.blocks.iter().any(|block| {
+                block.text.as_deref().is_some_and(|text| {
+                    text.contains("<image") || text.contains("environment_context")
+                })
+            })
+        }));
+        let assistants = detail
+            .messages
+            .iter()
+            .filter(|message| message.role == "assistant")
+            .count();
+        assert_eq!(assistants, 1);
+    }
+
+    #[test]
+    fn legacy_prompts_skip_side_conversation_boundary_and_media_labels() {
+        const ID: &str = "cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd";
+        let lines = [
+            record(
+                "2026-12-11T09:00:00Z",
+                "session_meta",
+                serde_json::json!({ "id": ID, "cwd": "/synthetic/side", "source": "cli" }),
+            ),
+            user_record(
+                "2026-12-11T09:00:01Z",
+                &[input_text(
+                    "Side conversation boundary.\n\nEverything before this boundary is inherited history from the parent thread.",
+                )],
+            ),
+            user_record(
+                "2026-12-11T09:00:02Z",
+                &[
+                    input_text("<image>"),
+                    serde_json::json!({ "type": "input_image", "image_url": "https://example.invalid/b.png" }),
+                    input_text("</image>"),
+                    input_text("<audio name=[Audio #1] path=\"/synthetic/a.wav\">"),
+                    serde_json::json!({ "type": "input_audio" }),
+                    input_text("</audio>"),
+                    input_text("旁支里问的问题"),
+                ],
+            ),
+        ];
+        let file = TestFile::new(
+            &format!("rollout-2026-12-11T09-00-00-{ID}"),
+            &rollout_lines(&lines),
+        );
+        let result = parse_rollout_file(&file.0).unwrap();
+        let prompts: Vec<&str> = result
+            .user_prompts
+            .iter()
+            .map(|prompt| prompt.text.as_str())
+            .collect();
+        assert_eq!(prompts, ["旁支里问的问题"]);
+        assert_eq!(result.first_prompt, "旁支里问的问题");
+
+        // Only the first line marks the boundary; a prompt that merely mentions it stays.
+        assert_eq!(
+            legacy_user_content(Some(&serde_json::json!([input_text(
+                "Why does it say Side conversation boundary. here?"
+            )]))),
+            Some("Why does it say Side conversation boundary. here?".to_string())
+        );
+        assert!(is_media_label("<image name=[Image #2] path=\"/a b.png\">"));
+        assert!(!is_media_label("<image> tags in my prompt"));
     }
 
     #[test]

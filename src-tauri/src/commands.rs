@@ -9,8 +9,8 @@ use crate::indexer::{self, AppIndex};
 use crate::models::*;
 use crate::state::{self, load_settings, resolve_data_paths, resolve_from_settings, AppState};
 use crate::{
-    antigravity_parser, codex_parser, deepseek_parser, external, grok_parser, import, parser,
-    persisted, usage_detail, usage_report,
+    antigravity_parser, codex_parser, deepseek_parser, external, freehand_parser, grok_parser,
+    import, parser, persisted, usage_detail, usage_report,
 };
 use rayon::prelude::*;
 use serde::Serialize;
@@ -109,15 +109,16 @@ impl ProgressReporter {
 /// Build (or incrementally refresh) the index on the blocking thread pool.
 async fn build_index(app: &AppHandle, force: bool) -> Result<AppIndex, String> {
     let paths = resolve_data_paths(app)?;
-    let claude_exists = paths.claude.history.is_file() || paths.claude.projects.is_dir();
-    let codex_exists = paths.codex.history.is_file()
-        || paths.codex.sessions.is_dir()
-        || paths.codex.archived_sessions.is_dir();
-    if !claude_exists && !codex_exists {
+    // Any one source is enough: a machine may have only Freehand, Grok Build or DeepSeek
+    // Harness installed.
+    if !Agent::ALL.iter().any(|&agent| paths.source_found(agent)) {
+        let checked: Vec<String> = Agent::ALL
+            .iter()
+            .map(|&agent| paths.source_root(agent).display().to_string())
+            .collect();
         return Err(format!(
-            "No Claude or Codex history source was found (checked {} and {}).",
-            paths.claude.root.display(),
-            paths.codex.root.display()
+            "No history was found for any source (checked {})",
+            checked.join(", ")
         ));
     }
     cleanup_legacy_cache(app);
@@ -328,6 +329,9 @@ pub async fn get_usage_report(
     .await
 }
 
+/// `get_recent_sessions` 没有给上限时返回的会话数
+const DEFAULT_RECENT_SESSIONS: usize = 200;
+
 /// 指定文件夹下的会话列表
 #[tauri::command]
 pub async fn get_project_sessions(
@@ -347,6 +351,25 @@ pub async fn get_project_sessions(
             .collect();
         v.sort_by_key(|session| Reverse(session.started_at));
         v
+    })
+    .await
+}
+
+/// 「导出」页的会话列表：所有文件夹的会话按时间从新到旧，最多 `limit` 个；
+/// `project` 不为空时只看这个文件夹。
+#[tauri::command]
+pub async fn get_recent_sessions(
+    agent_filter: Option<AgentFilter>,
+    project: Option<String>,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<RecentSessions, String> {
+    let filter = agent_filter.unwrap_or_default();
+    let limit = limit.unwrap_or(DEFAULT_RECENT_SESSIONS);
+    let project = project.filter(|path| !path.is_empty());
+    read_index(&state, &app, |idx| {
+        indexer::recent_sessions(&idx.sessions, filter, project.as_deref(), limit)
     })
     .await
 }
@@ -396,6 +419,7 @@ fn parse_detail_sync(
         Agent::Antigravity => antigravity_parser::parse_detail_with_limit(file, block_limit),
         Agent::Grok => grok_parser::parse_detail_with_limit(file, block_limit),
         Agent::DeepSeek => deepseek_parser::parse_detail_with_limit(file, block_limit),
+        Agent::Freehand => freehand_parser::parse_detail_with_limit(file, block_limit),
     }?;
     if agent == Agent::Claude {
         resolve_persisted_outputs(&mut detail, projects_dir, file, block_limit.is_none());
@@ -533,6 +557,7 @@ fn settings_view(s: &SettingsInput, config_path: &Path) -> Result<SettingsView, 
         cursor_data_dir: s.cursor_data_dir.clone(),
         cursor_app_data_dir: s.cursor_app_data_dir.clone(),
         dsh_data_dir: s.dsh_data_dir.clone(),
+        freehand_data_dir: s.freehand_data_dir.clone(),
         hidden_agents: paths.hidden_agents.clone(),
         history_file: s.history_file.clone(),
         projects_dir: s.projects_dir.clone(),
@@ -588,6 +613,12 @@ fn settings_view(s: &SettingsInput, config_path: &Path) -> Result<SettingsView, 
                 sessions: paths.deepseek.sessions.to_string_lossy().to_string(),
                 root_exists: paths.deepseek.root.is_dir(),
                 sessions_exists: paths.deepseek.sessions.is_dir(),
+            },
+            freehand: ResolvedFreehandPaths {
+                root: paths.freehand.root.to_string_lossy().to_string(),
+                sessions: paths.freehand.sessions.to_string_lossy().to_string(),
+                root_exists: paths.freehand.root.is_dir(),
+                sessions_exists: paths.freehand.sessions.is_dir(),
             },
         },
     })

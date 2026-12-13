@@ -6,7 +6,9 @@
 use crate::indexer::{self, AppIndex};
 use crate::models::{Agent, AgentFilter, ChatMessage, ConversationHit, ConversationSearchResponse};
 use crate::parser;
-use crate::{antigravity_parser, codex_parser, deepseek_parser, gemini_parser, grok_parser};
+use crate::{
+    antigravity_parser, codex_parser, deepseek_parser, freehand_parser, gemini_parser, grok_parser,
+};
 use rayon::prelude::*;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -144,11 +146,12 @@ pub fn search_targets(
 fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, bool) {
     let mut hits = Vec::new();
     let mut capped = false;
-    // Grok Build sessions live in databases and DeepSeek Harness logs are compressed: scan the
-    // messages the detail view shows.
+    // Grok Build sessions live in databases, DeepSeek Harness logs are compressed and a
+    // Freehand session is a directory: scan the messages the detail view shows.
     let parsed = match target.agent {
         Agent::Grok => Some(grok_parser::search_messages(&target.path)),
         Agent::DeepSeek => Some(deepseek_parser::search_messages(&target.path)),
+        Agent::Freehand => Some(freehand_parser::search_messages(&target.path)),
         _ => None,
     };
     if let Some(messages) = parsed {
@@ -186,7 +189,7 @@ fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, boo
             Agent::Claude => claude_candidates(&value),
             Agent::Codex => codex_candidates(&value),
             Agent::Antigravity => antigravity_candidates(&value, &target.path),
-            Agent::Grok | Agent::DeepSeek => Vec::new(),
+            Agent::Grok | Agent::DeepSeek | Agent::Freehand => Vec::new(),
         };
         for candidate in candidates {
             if !seen.insert(parser::stable_hash(&[candidate.kind, &candidate.text])) {
@@ -385,8 +388,8 @@ fn claude_candidates(value: &Value) -> Vec<Candidate> {
 
 // ----------------------------- Antigravity -----------------------------
 
-/// Candidates from parsed detail messages (Grok Build, DeepSeek Harness), with the detail view's
-/// message IDs.
+/// Candidates from parsed detail messages (Grok Build, DeepSeek Harness, Freehand), with the
+/// detail view's message IDs.
 fn message_candidates(messages: Vec<ChatMessage>) -> Vec<Candidate> {
     let mut out = Vec::new();
     for message in messages {
@@ -601,6 +604,24 @@ fn codex_candidates(value: &Value) -> Vec<Candidate> {
                 });
             }
         }
+        ("event_msg", "item_completed") => {
+            if let Some(message) = codex_parser::user_message_item(payload) {
+                if !message.text.trim().is_empty() {
+                    out.push(Candidate {
+                        role: "user",
+                        kind: "text",
+                        uuid: codex_parser::stable_message_id(
+                            "event-user",
+                            raw_timestamp,
+                            message.item,
+                        ),
+                        timestamp,
+                        tool_name: None,
+                        text: message.text,
+                    });
+                }
+            }
+        }
         ("event_msg", "agent_message") => {
             if let Some(text) = codex_parser::nonempty_string(payload.get("message")) {
                 out.push(Candidate {
@@ -807,6 +828,58 @@ mod tests {
             .hits
             .iter()
             .any(|hit| hit.kind == "tool_use" && hit.tool_name.as_deref() == Some("apply_patch")));
+    }
+
+    #[test]
+    fn codex_completed_user_message_is_found_with_the_detail_message_id() {
+        let completed = serde_json::json!({
+            "timestamp": "2026-12-10T08:00:02.010Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "item_completed",
+                "thread_id": "thread-paginated",
+                "turn_id": "turn-1",
+                "item": { "type": "UserMessage", "id": "user-item-1", "content": [
+                    { "type": "text", "text": "[Image #1] 按钮错位", "text_elements": [] },
+                    { "type": "local_image", "path": "/synthetic/shot.png" },
+                ] },
+            },
+        });
+        let found = codex_candidates(&completed);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].role, "user");
+        assert_eq!(found[0].uuid, "user-item-1");
+        assert_eq!(found[0].text, "[Image #1] 按钮错位");
+
+        let agent_item = serde_json::json!({
+            "timestamp": "2026-12-10T08:00:05Z",
+            "type": "event_msg",
+            "payload": { "type": "item_completed", "item": { "type": "AgentMessage", "id": "a" } },
+        });
+        assert!(codex_candidates(&agent_item).is_empty());
+
+        let boundary = serde_json::json!({
+            "timestamp": "2026-12-11T09:00:01Z",
+            "type": "response_item",
+            "payload": { "type": "message", "role": "user", "content": [
+                { "type": "input_text", "text": "Side conversation boundary.\n\nEverything before this boundary is inherited history." }
+            ] },
+        });
+        assert!(codex_candidates(&boundary).is_empty());
+
+        let labelled = serde_json::json!({
+            "timestamp": "2026-12-11T09:00:02Z",
+            "type": "response_item",
+            "payload": { "type": "message", "role": "user", "content": [
+                { "type": "input_text", "text": "<image name=[Image #1] path=\"/synthetic/shot.png\">" },
+                { "type": "input_image", "image_url": "data:image/png;base64,AAAA" },
+                { "type": "input_text", "text": "</image>" },
+                { "type": "input_text", "text": "[Image #1] 按钮错位" },
+            ] },
+        });
+        let found = codex_candidates(&labelled);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].text, "[Image #1] 按钮错位");
     }
 
     #[test]

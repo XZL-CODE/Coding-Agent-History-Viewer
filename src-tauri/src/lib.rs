@@ -6,6 +6,7 @@ pub mod content_search;
 pub mod deepseek_parser;
 pub mod export;
 pub mod external;
+pub mod freehand_parser;
 pub mod gemini_parser;
 pub mod grok_parser;
 pub mod grok_store;
@@ -42,6 +43,7 @@ pub fn run() {
             commands::get_stats,
             commands::get_usage_report,
             commands::get_project_sessions,
+            commands::get_recent_sessions,
             commands::get_conversation,
             commands::get_index_meta,
             commands::refresh_index,

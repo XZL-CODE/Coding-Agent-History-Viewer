@@ -133,6 +133,20 @@ export function useProjectSessions(
   });
 }
 
+/** 跨文件夹的会话列表，按时间从新到旧；追加读取时保留已显示的列表 */
+export function useRecentSessions(
+  agentFilter: AgentFilter,
+  project: string | null,
+  limit: number
+) {
+  return useQuery({
+    queryKey: ["recent-sessions", agentFilter, project, limit],
+    queryFn: () => api.getRecentSessions(agentFilter, project, limit),
+    staleTime: FIVE_MIN,
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useConversation(agent: Agent | null, sessionId: string | null) {
   return useQuery({
     queryKey: ["conversation", agent, sessionId],
