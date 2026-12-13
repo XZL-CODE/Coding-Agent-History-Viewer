@@ -43,6 +43,7 @@ pub fn run() {
             commands::get_stats,
             commands::get_usage_report,
             commands::get_project_sessions,
+            commands::get_recent_sessions,
             commands::get_conversation,
             commands::get_index_meta,
             commands::refresh_index,

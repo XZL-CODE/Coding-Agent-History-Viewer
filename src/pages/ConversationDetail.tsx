@@ -1,40 +1,35 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
-  Download,
   Folder,
-  FolderOpen,
   GitBranch,
   MessageSquare,
   Terminal,
 } from "lucide-react";
 import { useConversation } from "@/hooks/queries";
 import { useCopy } from "@/hooks/useCopy";
-import { getCurrentLang, useT } from "@/i18n";
-import {
-  Badge,
-  Button,
-  CenterMessage,
-  Skeleton,
-  Spinner,
-} from "@/components/ui";
-import type { Agent, ChatMessage, ConversationExportResult } from "@/lib/types";
+import { useT } from "@/i18n";
+import { Badge, Button, CenterMessage, Skeleton } from "@/components/ui";
+import type { Agent, ChatMessage } from "@/lib/types";
 import {
   absoluteTime,
   encodePath,
   formatDuration,
   formatNumber,
   isAgent,
-  pathBasename,
   prettyPath,
 } from "@/lib/utils";
-import { api, errMessage } from "@/lib/api";
+import { errMessage } from "@/lib/api";
 import { AgentBadge } from "@/components/AgentBadge";
 import { ConversationView } from "@/components/conversation/ConversationView";
 import { UsagePanel } from "@/components/conversation/UsagePanel";
 import { buildSubagentCards } from "@/components/conversation/SubagentUsage";
+import {
+  SessionExportButton,
+  type ExportTarget,
+} from "@/components/sessions/SessionExport";
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
 
@@ -84,49 +79,21 @@ export function ConversationDetail() {
     [data]
   );
 
-  // ---- 导出 Markdown ----
-  const [exportOpen, setExportOpen] = useState(false);
-  const [includeTools, setIncludeTools] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [exportResult, setExportResult] =
-    useState<ConversationExportResult | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setExportResult(null);
-    setExportError(null);
-  }, [data?.sessionId, includeTools]);
-
-  const handleExport = async () => {
-    if (!data || exporting) return;
-    setExporting(true);
-    setExportError(null);
-    setExportResult(null);
-    try {
-      const res = await api.exportConversation({
-        agent: data.agent,
-        sessionId: data.sessionId,
-        includeTools,
-        write: true,
-        lang: getCurrentLang(),
-      });
-      setExportResult(res);
-    } catch (e) {
-      setExportError(errMessage(e));
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const revealExported = async () => {
-    if (exportResult?.path) {
-      try {
-        await api.revealPath(exportResult.path);
-      } catch {
-        /* 文件可能被移动，忽略 */
-      }
-    }
-  };
+  // 导出按钮的目标：就是当前这一个会话
+  const exportTargets = useMemo<ExportTarget[]>(
+    () =>
+      data
+        ? [
+            {
+              agent: data.agent,
+              sessionId: data.sessionId,
+              project: data.project,
+              messageCount: data.messages.length,
+            },
+          ]
+        : [],
+    [data]
+  );
 
   // 在终端中恢复该会话的命令；没有命令的会话不显示按钮
   const resumeBase = data
@@ -187,71 +154,13 @@ export function ConversationDetail() {
                       {copied ? t("copied") : t("copyResumeCommand")}
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setExportOpen((v) => !v)}
-                    title={t("exportMarkdownTitle")}
-                  >
-                    <Download size={13} />
-                    {t("exportMarkdown")}
-                  </Button>
+                  <SessionExportButton
+                    targets={exportTargets}
+                    label={t("exportSessionButton")}
+                    title={t("exportSessionTitle")}
+                  />
                 </div>
               </div>
-
-              {exportOpen && (
-                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2.5">
-                  <label className="flex cursor-pointer select-none items-center gap-1.5 text-xs text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={includeTools}
-                      onChange={(e) => setIncludeTools(e.target.checked)}
-                      className="accent-[var(--accent)]"
-                    />
-                    {t("includeToolsLabel")}
-                  </label>
-                  <Button size="sm" onClick={handleExport} disabled={exporting}>
-                    {exporting ? (
-                      <Spinner className="border-accent-fg/40 border-t-accent-fg" />
-                    ) : (
-                      <Download size={13} />
-                    )}
-                    {exporting ? t("exporting") : t("confirmExport")}
-                  </Button>
-                </div>
-              )}
-              {exportError && (
-                <p className="mt-2 text-xs text-danger">
-                  {t("exportFailed", { error: exportError })}
-                </p>
-              )}
-              {exportResult && (
-                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                  <Check size={13} className="shrink-0 text-success" />
-                  <span className="text-foreground">
-                    {t("exportedMessages", {
-                      count: formatNumber(exportResult.messageCount),
-                    })}{" "}
-                    <span
-                      className="font-medium"
-                      title={exportResult.path ?? undefined}
-                    >
-                      {exportResult.path
-                        ? pathBasename(exportResult.path)
-                        : t("notWrittenToFile")}
-                    </span>
-                  </span>
-                  {exportResult.path && (
-                    <button
-                      onClick={revealExported}
-                      className="flex items-center gap-1 text-accent transition-colors hover:underline"
-                    >
-                      <FolderOpen size={12} />
-                      {t("revealInFinder")}
-                    </button>
-                  )}
-                </div>
-              )}
 
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted">
                 <AgentBadge agent={data.agent} />

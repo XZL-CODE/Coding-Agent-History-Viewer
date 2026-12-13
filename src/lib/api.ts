@@ -26,6 +26,7 @@ import type {
   ProjectInfo,
   ProjectMapping,
   PromptEntry,
+  RecentSessions,
   SearchResult,
   SessionRef,
   SessionSummary,
@@ -106,6 +107,18 @@ export const api = {
 
   getProjectSessions: (project: string, agentFilter: AgentFilter) =>
     invoke<SessionSummary[]>("get_project_sessions", { project, agentFilter }),
+
+  /** 所有文件夹的会话按时间从新到旧，最多 limit 个；project 不为空时只看这个文件夹 */
+  getRecentSessions: (
+    agentFilter: AgentFilter,
+    project: string | null,
+    limit: number
+  ) =>
+    invoke<RecentSessions>("get_recent_sessions", {
+      agentFilter,
+      project,
+      limit,
+    }),
 
   getConversation: (agent: Agent, sessionId: string) =>
     invoke<ConversationDetail>("get_conversation", { agent, sessionId }),

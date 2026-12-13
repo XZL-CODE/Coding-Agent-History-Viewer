@@ -51,7 +51,7 @@ export const zh = {
   settingsButtonTitle: "设置（{shortcut}）",
   switchLanguage: "切换语言 / Switch language",
   langBadge: "中",
-  importButton: "导入",
+  importButton: "导入云端会话",
   importButtonTitle: "导入 Claude Code 会话（zip）",
   themeLight: "浅色",
   themeDark: "深色",
@@ -96,7 +96,7 @@ export const zh = {
   navHome: "首页 · 概览",
   navUsage: "Token 用量",
   navExternal: "外部会话",
-  navExport: "导出 Prompt",
+  navExport: "导出",
   filterFoldersPlaceholder: "筛选文件夹…",
   clearFolderFilter: "清空文件夹筛选",
   foldersSection: "文件夹",
@@ -115,7 +115,7 @@ export const zh = {
   pastedCount: "{count} 处粘贴",
   charCount: "{count} 字",
   copyPrompt: "复制 prompt",
-  viewConversation: "查看对话",
+  viewConversation: "查看会话",
   showedCount: "已显示 {shown} / {total} 条，下拉加载更多",
 
   /* ----------------------------- Home 概览 ----------------------------- */
@@ -163,7 +163,7 @@ export const zh = {
   foldersCard: "文件夹",
   foldersCardSub: "按工作目录聚合",
   sessionsCard: "会话",
-  messagesSub: "{count} 条对话消息",
+  messagesSub: "{count} 条消息",
   slashCommandsCard: "命令",
   slashCommandsSub: "/resume、/model 等",
   modelsCard: "模型",
@@ -180,7 +180,7 @@ export const zh = {
 
   /* ----------------------------- TokenStats ----------------------------- */
   tokenUsageTitle: "Token 用量与成本",
-  noTokenData: "未在对话文件中找到 token 用量数据",
+  noTokenData: "未在会话文件中找到 token 用量数据",
   estTotalCost: "估算总成本",
   apiEquivalentCost: "API 等价估算",
   knownPriceCost: "已知价格估算",
@@ -201,7 +201,7 @@ export const zh = {
   costNoteAntigravity:
     "按 Gemini 与 Claude 的 API 原价估算，不代表 Google AI 订阅实际支出；GPT-OSS 等未知价格的模型不计入",
   costNoteGrok:
-    "按 Grok Build 官方价格页的 API 价估算，不代表订阅实际扣费；Grok CLI 用记录的金额，没有记录用量的会话按对话内容估算",
+    "按 Grok Build 官方价格页的 API 价估算，不代表订阅实际扣费；Grok CLI 用记录的金额，没有记录用量的会话按会话内容估算",
   costNoteDeepSeek:
     "按 DeepSeek 官方 API 价格估算，一律按高峰（标准）价计；非高峰时段的实际扣费更低，缓存写按非缓存输入计",
   costNoteFreehand:
@@ -210,7 +210,7 @@ export const zh = {
   estimatedTokensNote: "其中 {value} tokens 为本机估算（Grok Build 没有记录用量的会话），可能与实际相差数倍",
   approxPriceNote: "其中 {value} tokens 按近似价格计（Auto 按 Composer 2.5 计价，Fast 调用无对应价格时按普通价）",
   estimatedTag: "估算",
-  estimatedTagTitle: "没有记录用量，按对话内容在本机估算",
+  estimatedTagTitle: "没有记录用量，按会话内容在本机估算",
   approxPriceTag: "价格近似",
   approxPriceTagTitle: "价格页没有这一项的准确价格，按最接近的一项计",
   includesEstimates: "含估算",
@@ -267,7 +267,7 @@ export const zh = {
   usageModelsMore: "等 {count} 个",
 
   /* ----------------------------- 文件夹页 ProjectPrompts ----------------------------- */
-  promptsTab: "Prompt 列表",
+  promptsTab: "Prompt",
   sessionsTab: "会话",
   sortNewest: "最新",
   sortOldest: "最早",
@@ -276,9 +276,9 @@ export const zh = {
   sortByCost: "成本",
   sortByMessages: "消息数",
   sortByDuration: "时长",
-  selectSessions: "选择会话",
-  exitSelect: "完成选择",
-  selectSessionsHint: "勾选多个会话后可一次导出",
+  exportSessions: "导出会话",
+  exitExportMode: "退出导出",
+  exportSessionsHint: "勾选会话，导出为 Markdown 文件",
   selectedOfTotal: "已选 {count} / {total}",
   selectAll: "全选",
   clearSelection: "清除",
@@ -287,7 +287,9 @@ export const zh = {
   exportLayoutLabel: "文件组织",
   exportOnePerSession: "每个会话一份",
   exportMergedFile: "合成一份",
-  noSessionSelected: "请先勾选要导出的会话",
+  exportMergedHint: "合成的一份不能再导入「外部会话」查看",
+  noSessionSelected: "勾选要导出的会话",
+  willExportOneSession: "导出为一份 Markdown 文件，保存到 ~/Downloads",
   willExportSessions: "将导出 {sessions} 个会话 · {messages} 条消息，保存到 ~/Downloads",
   exportingProgress: "正在导出 {done} / {total}",
   exportedSessionsTo: "已导出 {count} 个会话到",
@@ -296,23 +298,24 @@ export const zh = {
   untitledSession: "（无 user 消息）",
   noPromptsInFolder: "该文件夹下暂无 prompt",
   noPromptsInFolderHint: "若只剩斜杠命令，可在顶栏开启「命令」按钮查看。",
-  noConversationsInFolder: "该文件夹下没有对话记录",
+  noConversationsInFolder: "该文件夹下没有会话记录",
   noConversationsInFolderHint:
     "仅显示本地数据目录中存在完整会话记录的文件夹。",
 
-  /* ----------------------------- 对话详情 ConversationDetail ----------------------------- */
-  conversationDetailTitle: "对话详情",
+  /* ----------------------------- 会话详情 ConversationDetail ----------------------------- */
+  conversationDetailTitle: "会话详情",
   roleUser: "用户",
   sidechainBadge: "子代理",
   thinkingLabel: "思考过程",
   toolResultLabel: "工具结果",
   imageFallback: "[图片]",
   blockTruncatedNote: "内容过长，已截断显示",
-  cannotLoadConversation: "无法加载对话",
+  cannotLoadConversation: "无法加载会话",
   copyResumeCommand: "复制 Resume 命令",
-  exportMarkdown: "导出 Markdown",
-  exportMarkdownTitle: "把这段对话导出为 Markdown 文件",
+  exportSessionButton: "导出会话",
+  exportSessionTitle: "把这个会话导出为 Markdown 文件",
   includeToolsLabel: "包含工具调用与思考过程",
+  includeToolsHint: "可能带有读取的文件内容和命令输出，发给别人前请留意",
   confirmExport: "确认导出",
   exporting: "导出中…",
   exportFailed: "导出失败：{error}",
@@ -369,7 +372,7 @@ export const zh = {
   subagentShowAll: "显示全部 {count} 个",
   subagentShowFewer: "收起",
   subagentJumpTitle: "点击跳到派出它的工具调用",
-  subagentNoCardTitle: "本对话里没有找到派出它的工具调用",
+  subagentNoCardTitle: "本会话里没有找到派出它的工具调用",
   subagentChip: "子代理 {tokens} · {cost}",
   subagentChipMany: "{count} 个子代理 {tokens} · {cost}",
   subagentTooltipCount: "{count} 个子代理",
@@ -421,6 +424,15 @@ export const zh = {
   hideRawJson: "收起原始 JSON",
 
   /* ----------------------------- 导出页 Export ----------------------------- */
+  exportPageIntro: "把会话或 Prompt 导出为 Markdown 文件，保存到 ~/Downloads。",
+  exportTabSessions: "导出会话",
+  exportTabPrompts: "导出 Prompt",
+  exportSessionsIntro:
+    "勾选要导出的会话。只选一个时得到单个 Markdown 文件，可以直接发给别人。",
+  recentSessionsShown: "已显示最近 {shown} 个，共 {total} 个",
+  showMoreSessions: "再显示 {count} 个",
+  noSessionsToExport: "没有可导出的会话",
+  noSessionsToExportHint: "换个来源或文件夹试试",
   exportIntroPrefix:
     "选择日期范围，把本地 Coding Agent Prompt 导出成一份 Markdown 文件，保存到 ",
   exportIntroSuffix: "。",

@@ -225,6 +225,15 @@ pub struct SessionSummary {
     pub usage: SessionUsage,
 }
 
+/// One page of the cross-folder session list, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentSessions {
+    pub sessions: Vec<SessionSummary>,
+    /// Sessions that pass the source and folder filters, including those beyond the limit.
+    pub total: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationDetail {

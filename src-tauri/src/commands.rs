@@ -328,6 +328,9 @@ pub async fn get_usage_report(
     .await
 }
 
+/// `get_recent_sessions` 没有给上限时返回的会话数
+const DEFAULT_RECENT_SESSIONS: usize = 200;
+
 /// 指定文件夹下的会话列表
 #[tauri::command]
 pub async fn get_project_sessions(
@@ -347,6 +350,25 @@ pub async fn get_project_sessions(
             .collect();
         v.sort_by_key(|session| Reverse(session.started_at));
         v
+    })
+    .await
+}
+
+/// 「导出」页的会话列表：所有文件夹的会话按时间从新到旧，最多 `limit` 个；
+/// `project` 不为空时只看这个文件夹。
+#[tauri::command]
+pub async fn get_recent_sessions(
+    agent_filter: Option<AgentFilter>,
+    project: Option<String>,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<RecentSessions, String> {
+    let filter = agent_filter.unwrap_or_default();
+    let limit = limit.unwrap_or(DEFAULT_RECENT_SESSIONS);
+    let project = project.filter(|path| !path.is_empty());
+    read_index(&state, &app, |idx| {
+        indexer::recent_sessions(&idx.sessions, filter, project.as_deref(), limit)
     })
     .await
 }

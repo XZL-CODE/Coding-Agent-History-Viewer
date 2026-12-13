@@ -89,6 +89,12 @@ export interface SessionSummary {
   usage: SessionUsage;
 }
 
+/** 跨文件夹的会话列表：返回的这一批，以及筛选条件下的总数 */
+export interface RecentSessions {
+  sessions: SessionSummary[];
+  total: number;
+}
+
 export type BlockKind =
   | "text"
   | "thinking"
