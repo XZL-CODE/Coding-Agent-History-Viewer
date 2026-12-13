@@ -144,8 +144,8 @@ Grok Build 的数据分在三个根目录，各自可在设置中覆盖：
 ## Codex 格式兼容
 
 - 从 `session_meta` 读取会话 ID、`cwd`、CLI 版本和客户端来源，从最近的 `turn_context` 读取模型。
-- 从 `event_msg.user_message` 提取当前格式的真实用户 Prompt；`history.jsonl` 通过 `session_id` 关联 `session_meta.cwd`。
-- 完全旧版 rollout 缺少 `event_msg.user_message` 时，回退到 `response_item` 的 `role=user`；若同一文件中途升级格式，则保留首个 event 之前清理后的旧 Prompt，并从首个 event 起只信任 `event_msg.user_message`。developer、system、`AGENTS.md`、`environment_context`、`codex_internal_context` 等注入内容不会成为 Prompt。
+- 从 `event_msg.user_message` 提取当前格式的真实用户 Prompt；新版 Codex 的分页历史不再写 `user_message`，改从 `event_msg.item_completed` 里类型为 `UserMessage` 的条目读取（文本输入按原样拼接，带图片时附图片块，只有图片时记为「[Image]」），两者同样算作 event Prompt。`history.jsonl` 通过 `session_id` 关联 `session_meta.cwd`。
+- 完全旧版 rollout 缺少 `event_msg.user_message` 时，回退到 `response_item` 的 `role=user`；若同一文件中途升级格式，则保留首个 event 之前清理后的旧 Prompt，并从首个 event 起只信任 `event_msg.user_message`。developer、system、`AGENTS.md`、`environment_context`、`codex_internal_context` 等注入内容不会成为 Prompt；`/side` 旁支会话开头首行为 `Side conversation boundary.` 的分界记录也不算，图片与音频两侧的标签文本（`<image name=[Image #1] path="…">`、`<image>`、`</image>` 及音频的对应写法）会去掉。
 - 从 `response_item` 提取助手消息、函数或自定义工具调用及结果；未知事件会被忽略。
 - 旧 rollout 可以只有 `session_meta` 和 `response_item`，缺少模型与 Token 时仍可浏览。
 - `history.jsonl` 的 `ts` 同时接受 Unix 秒和毫秒。单行 JSON 损坏不会使整个文件或索引失败。
