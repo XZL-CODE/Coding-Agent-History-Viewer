@@ -66,7 +66,7 @@ export function Outline({
 }) {
   const t = useT();
   return (
-    <aside className="sticky top-4 hidden max-h-[calc(100vh-7rem)] flex-col overflow-hidden rounded-lg border border-border bg-surface min-[1200px]:flex">
+    <aside className="sticky top-4 hidden max-h-[calc(100vh-7rem)] flex-col overflow-hidden rounded-lg border border-border bg-surface @min-[880px]:flex">
       <div className="flex items-center gap-1.5 border-b border-border px-3 py-2 text-xs font-semibold text-foreground">
         <ListTree size={13} className="text-muted" />
         {t("outlineTitle")}

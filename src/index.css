@@ -274,11 +274,12 @@ body.sidebar-resizing {
   font-size: 0.8rem;
   line-height: 1.55;
 }
+/* 代码块自动换行，不用左右拖动；长词与长路径在任意位置断开（继承 .md-body 的 overflow-wrap） */
 .md-body pre code {
   background: transparent;
   padding: 0;
   font-size: inherit;
-  white-space: pre;
+  white-space: pre-wrap;
 }
 .md-body blockquote {
   margin: 0.6em 0;

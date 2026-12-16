@@ -23,6 +23,7 @@ import {
 } from "@/lib/utils";
 import { errMessage } from "@/lib/api";
 import { AgentBadge } from "@/components/AgentBadge";
+import { ContentWidthFrame } from "@/components/conversation/ContentWidth";
 import { ConversationView } from "@/components/conversation/ConversationView";
 import { UsagePanel } from "@/components/conversation/UsagePanel";
 import { buildSubagentCards } from "@/components/conversation/SubagentUsage";
@@ -105,7 +106,7 @@ export function ConversationDetail() {
       : "";
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
+    <ContentWidthFrame>
       <Button
         variant="ghost"
         size="sm"
@@ -225,6 +226,6 @@ export function ConversationDetail() {
           )}
         />
       ) : null}
-    </div>
+    </ContentWidthFrame>
   );
 }

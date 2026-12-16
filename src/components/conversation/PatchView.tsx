@@ -14,7 +14,7 @@ export function PatchView({ patch }: { patch: string }) {
             <span
               key={index}
               className={cn(
-                "block whitespace-pre px-3",
+                "block whitespace-pre-wrap px-3 [overflow-wrap:anywhere]",
                 meta && "font-medium text-accent",
                 add && "diff-line-add",
                 del && "diff-line-del"

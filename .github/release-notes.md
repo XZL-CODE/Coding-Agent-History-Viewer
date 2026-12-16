@@ -1,13 +1,9 @@
-## v0.22.0 更新内容 / What's new
+## v0.23.0 更新内容 / What's new
 
-- **新增 Freehand 来源**：Freehand（`freehand`）在 `~/.freehand` 留下的会话可以浏览、搜索和导出，Token 与估算成本计入概览和 Token 用量页。数据目录默认是 `~/.freehand`（或 `FREEHAND_HOME`），可以在设置里改。
-- **来源开关更好找**：侧栏「文件夹来源」旁新增「管理」，点开就能开关各来源，勾选即生效。设置分成「来源」「索引与导入」「更新」三个页签，每个来源一张卡片，保存按钮固定在弹窗底部，不用再往下翻。
-- **导出会话更好找**：文件夹页分「会话」「Prompt」两个页签，默认显示会话；侧栏「导出」页可以跨文件夹挑选会话导出。导出选项在按钮旁直接弹出，只选一个会话时导出成一个文件，默认包含工具调用。顶栏的导入按钮改名为「导入云端会话」。
-- **修复新版 Codex 会话的显示**：新版 Codex 会话的 Prompt 能正常读出、显示和搜索；图片标签不再混进 Prompt 正文，`/side` 旁支会话的分界提示也不再当作 Prompt。
-- **只装一个产品也能用**：只有 Freehand、Grok Build、DeepSeek Harness 或 Antigravity、没有 Claude Code 和 Codex 的数据时，建立索引不再报错。
+- **会话内容宽度可选**：会话详情的工具条新增「标准 / 宽 / 超宽」，标准与原来一样，宽最多 1440 像素，超宽铺满窗口，选择会被记住，外部会话也适用。窗口不够宽、某一档看起来和更窄的一档一样时，这一档会标淡并在悬停提示里说明；用户轮次大纲按内容区实际宽度显示或收起，侧栏拖宽或窗口变窄时自动适配。
+- **长行自动换行**：命令、代码块、diff 与补丁里的长行自动换行，不用再左右拖动；diff 换行后的续行与正文对齐。
+- **补充 GPT-6.3 Astra 价格**：Codex、Grok Build、DeepSeek Harness 与 Freehand 里 GPT-6.3 Astra 的调用有了估算成本，不再显示「—」。价格于 2026-12-16 对照 OpenAI 官方定价页核对，与 GPT-6.2 Astra 相同：每百万 Token 输入 8 美元、缓存输入 0.40 美元、输出 40 美元；输入超过 272K 时按长上下文价计（16 / 0.80 / 60 美元）。Grok Build 按其价格页的同一价格计，缓存写 10 美元。
 
-- **New source: Freehand**: sessions that Freehand (`freehand`) leaves in `~/.freehand` can be browsed, searched and exported, and their tokens and estimated cost count in Overview and on the Token usage page. The data directory defaults to `~/.freehand` (or `FREEHAND_HOME`) and can be changed in Settings.
-- **Source switches are easier to find**: "Manage" next to "Folder source" in the sidebar turns each source on or off, taking effect as soon as you tick it. Settings is split into Sources, Index & import and Updates tabs with one card per source, and the Save button stays at the bottom of the dialog, so there is no more scrolling for it.
-- **Session export is easier to find**: a folder page has Sessions and Prompts tabs and opens on Sessions; the Export page in the sidebar lets you pick sessions across folders. Export options pop up right next to the button, a single selected session exports as one file, and tool calls are included by default. The import button in the toolbar is now "Import cloud sessions".
-- **Fixed how new Codex sessions are shown**: prompts in new Codex sessions are read, shown and searched again; image labels no longer leak into the prompt text, and the boundary note of a `/side` conversation is no longer shown as a prompt.
-- **One product is enough**: with only Freehand, Grok Build, DeepSeek Harness or Antigravity data and no Claude Code or Codex history, building the index no longer fails.
+- **Choose the session content width**: the session toolbar has a new "Standard / Wide / Extra wide" switch. Standard is the width you had before, Wide goes up to 1440 px and Extra wide fills the window; the choice is remembered and applies to external sessions too. When the window is too narrow for a choice to look any different from a narrower one, that choice is dimmed and its tooltip says why. The user-turn outline shows or hides based on how wide the content area actually is, so it adapts when you widen the sidebar or shrink the window.
+- **Long lines wrap**: long lines in commands, code blocks, diffs and patches wrap instead of making you scroll sideways; wrapped diff lines stay aligned with the code.
+- **Prices for GPT-6.3 Astra**: GPT-6.3 Astra calls in Codex, Grok Build, DeepSeek Harness and Freehand now have an estimated cost instead of "—". The rates, checked against OpenAI's pricing page on 2026-12-16, match GPT-6.2 Astra: $8 input, $0.40 cached input and $40 output per million tokens, and $16 / $0.80 / $60 once input passes 272K tokens. Grok Build uses the same rates from its own price page, with cache writes at $10.
