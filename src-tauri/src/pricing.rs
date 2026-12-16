@@ -2,9 +2,11 @@
 //!
 //! Rates are USD per million tokens at each model's standard list price (introductory or
 //! promotional prices are not used). Claude and Codex rates were last checked against the
-//! Anthropic and OpenAI API pricing pages on 2026-12-01, and the Gemini rates against the Gemini
-//! API pricing page on 2026-11-26. Grok Build rates are the Grok Build model price page as of
-//! 2026-12-03 (its API-pool prices; Auto priced as Composer 2.5 and marked approximate).
+//! Anthropic and OpenAI API pricing pages on 2026-12-01; GPT-6.3 Astra was added from the OpenAI
+//! pricing page on 2026-12-16. The Gemini rates were checked against the Gemini API pricing page
+//! on 2026-11-26. Grok Build rates are the Grok Build model price page as of 2026-12-03, plus its
+//! GPT-6.3 Astra row read on 2026-12-16 (its API-pool prices; Auto priced as Composer 2.5 and
+//! marked approximate).
 //! DeepSeek rates are the DeepSeek API pricing page as of 2026-12-09, always at the peak rate.
 //! Freehand has no rates of its own: its calls use the table of the provider whose model ran.
 //! Unknown or ambiguous model IDs intentionally return `None`.
@@ -89,6 +91,7 @@ const CLAUDE_RATES: &[Rate] = &[
 /// to a promotion that ended 2026-11-30, without saying whether that is the standard price.
 /// OpenAI also lists cache write rates, but Codex rollouts record no cache writes.
 const CODEX_RATES: &[Rate] = &[
+    openai_long("gpt-6.3-astra", 8.0, 0.4, 40.0),
     openai_long("gpt-6.2-astra", 8.0, 0.4, 40.0),
     openai_long("gpt-6.2-sol", 2.0, 0.1, 10.0),
     openai_long("gpt-6.1-sol", 2.0, 0.1, 10.0),
@@ -151,10 +154,10 @@ type GrokRow = (&'static str, bool, f64, Option<f64>, f64, f64);
 
 /// Grok Build's own per-million-token prices, from the "Models & pricing" page of the Grok
 /// Build docs (<https://docs.grok.com/build/agents-window/models-and-pricing>, read
-/// 2026-12-03; the page carries no date). Each row is (model, fast, input, cache write, cache
-/// read, output); the page's `(Fast)` rows are `fast = true`. A cache write of `None` means the
-/// page lists none, and such writes are billed as input. Teams' Grok Build Token Rate, the
-/// data-residency uplift and legacy Max Mode are not included.
+/// 2026-12-03, GPT-6.3 Astra row 2026-12-16; the page carries no date). Each row is (model,
+/// fast, input, cache write, cache read, output); the page's `(Fast)` rows are `fast = true`. A
+/// cache write of `None` means the page lists none, and such writes are billed as input. Teams'
+/// Grok Build Token Rate, the data-residency uplift and legacy Max Mode are not included.
 const GROK_BUILD_RATES: &[GrokRow] = &[
     // Included models.
     ("composer-2.5", false, 0.5, None, 0.2, 2.5),
@@ -185,6 +188,7 @@ const GROK_BUILD_RATES: &[GrokRow] = &[
     ("gpt-6.1-terra", false, 1.0, Some(1.25), 0.05, 5.0),
     ("gpt-6.2-astra", false, 8.0, Some(10.0), 0.4, 40.0),
     ("gpt-6.2-sol", false, 2.0, Some(2.5), 0.1, 10.0),
+    ("gpt-6.3-astra", false, 8.0, Some(10.0), 0.4, 40.0),
     ("muse-wonder", false, 4.0, None, 0.2, 20.0),
     // Older third-party models.
     ("claude-sonnet-4", false, 3.0, Some(3.75), 0.3, 15.0),
@@ -611,9 +615,13 @@ mod tests {
             "composer-2.5",
             "claude-opus-4-7-thinking-high",
             "gpt-6.2-sol",
+            "gpt-6.3-astra",
         ] {
             assert!(!is_approximate_price(Agent::Grok, exact), "{exact}");
         }
+        // GPT-6.3 Astra: 8 input + 40 output; its cache write has its own price.
+        assert!((cost("gpt-6.3-astra-xhigh").unwrap() - 48.0).abs() < 1e-9);
+        assert!(has_cache_write_rate(Agent::Grok, "gpt-6.3-astra"));
         // Auto is billed as Composer 2.5.
         assert!((cost("default").unwrap() - 3.0).abs() < 1e-9);
         assert!(is_approximate_price(Agent::Grok, "default"));
@@ -783,6 +791,7 @@ mod tests {
         let short = usage(100_000, 100_000, 0, 100_000);
         let long = usage(1_000_000, 1_000_000, 0, 1_000_000);
         for (model, input, cached, output) in [
+            ("gpt-6.3-astra", 8.0, 0.4, 40.0),
             ("gpt-6.2-astra", 8.0, 0.4, 40.0),
             ("gpt-6.2-sol", 2.0, 0.1, 10.0),
             ("gpt-6.1-sol", 2.0, 0.1, 10.0),
@@ -800,8 +809,13 @@ mod tests {
             let surcharged = input * 2.0 + cached * 2.0 + output * 1.5;
             assert!((cost(model, long) - surcharged).abs() < 1e-9, "{model}");
         }
-        // The pricing page lists gpt-6.2-astra over 272K at 16 / 0.80 / 60.
-        assert!((cost("gpt-6.2-astra", long) - (16.0 + 0.8 + 60.0)).abs() < 1e-9);
+        // The pricing page lists gpt-6.3-astra and gpt-6.2-astra over 272K at 16 / 0.80 / 60.
+        for model in ["gpt-6.3-astra", "gpt-6.2-astra"] {
+            assert!(
+                (cost(model, long) - (16.0 + 0.8 + 60.0)).abs() < 1e-9,
+                "{model}"
+            );
+        }
     }
 
     #[test]
@@ -927,6 +941,10 @@ mod tests {
             estimate_cost(Agent::Codex, "gpt-6.2-astra", call)
         );
         assert!(cost("gpt-6.2-astra").is_some());
+        assert_eq!(
+            cost("openai/gpt-6.3-astra"),
+            estimate_cost(Agent::Codex, "gpt-6.3-astra", call)
+        );
         // A gateway's prefix, a provider route and a version pin do not change the model.
         assert_eq!(cost("gw-gpt-6.2-astra"), cost("gpt-6.2-astra"));
         assert_eq!(cost("openai/gpt-6.2-astra@pinned"), cost("gpt-6.2-astra"));
