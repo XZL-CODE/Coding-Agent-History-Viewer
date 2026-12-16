@@ -38,6 +38,7 @@ import {
 } from "@/lib/utils";
 import { api, errMessage } from "@/lib/api";
 import { AgentBadge } from "@/components/AgentBadge";
+import { ContentWidthFrame } from "@/components/conversation/ContentWidth";
 import { ConversationView } from "@/components/conversation/ConversationView";
 import { RemoteImagesBlockedContext } from "@/components/conversation/Markdown";
 import {
@@ -292,7 +293,7 @@ export function ExternalConversation() {
     ) : null;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
+    <ContentWidthFrame>
       <Button
         variant="ghost"
         size="sm"
@@ -335,6 +336,6 @@ export function ExternalConversation() {
           />
         </RemoteImagesBlockedContext.Provider>
       ) : null}
-    </div>
+    </ContentWidthFrame>
   );
 }

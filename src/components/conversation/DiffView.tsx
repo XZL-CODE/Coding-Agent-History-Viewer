@@ -28,15 +28,18 @@ export function DiffView({
           <span
             key={index}
             className={cn(
-              "block whitespace-pre px-3",
+              "flex px-3",
               row.sign === "+" && "diff-line-add",
               row.sign === "-" && "diff-line-del"
             )}
           >
-            <span className="mr-2 inline-block w-3 select-none text-muted">
+            <span className="mr-2 w-3 shrink-0 select-none text-muted">
               {row.sign}
             </span>
-            {row.text}
+            {/* 长行自动换行，续行与正文对齐，不缩到 +/- 号下面 */}
+            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {row.text}
+            </span>
           </span>
         ))}
       </code>

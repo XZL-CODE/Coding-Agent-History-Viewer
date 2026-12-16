@@ -23,6 +23,7 @@ import type { ChatMessage } from "@/lib/types";
 import { cn, formatNumber, isMac } from "@/lib/utils";
 import { buildTokenRegex } from "@/lib/textMatch";
 import { CollapseContext, type CollapseSignal } from "./Collapsible";
+import { ContentWidthSwitch } from "./ContentWidth";
 import { FindBar } from "./FindBar";
 import { MessageBubble, type RenderMode } from "./MessageBubble";
 import type { SubagentCardUsage } from "./SubagentUsage";
@@ -317,6 +318,7 @@ export function ConversationView({
             </button>
           ))}
         </div>
+        <ContentWidthSwitch />
         <Button variant="outline" size="sm" onClick={expandAll}>
           <ChevronsUpDown size={13} />
           {t("expandAll")}
@@ -335,72 +337,75 @@ export function ConversationView({
         {toolbarExtra}
       </div>
 
-      <div className="grid gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_224px] min-[1200px]:items-start">
-        <div className="min-w-0">
-          {findOpen && (
-            <FindBar
-              query={findQuery}
-              onQueryChange={setFindQuery}
-              current={hits.length > 0 ? activeHit : 0}
-              total={hits.length}
-              onPrev={prevHit}
-              onNext={nextHit}
-              onClose={() => setFindOpen(false)}
-              focusToken={findFocus}
-            />
-          )}
-          {messages.length === 0 ? (
-            <CenterMessage
-              icon={<MessageSquare size={28} />}
-              title={t("noMessagesInSession")}
-            />
-          ) : (
-            <CollapseContext.Provider value={collapse}>
-              <div ref={listRef} className="space-y-3">
-                {messages.slice(0, visible).map((message, index) => (
-                  <div
-                    key={message.uuid || index}
-                    id={`msg-${index}`}
-                    className="cv-auto"
-                  >
-                    <MessageBubble
-                      message={message}
-                      highlighted={highlightIdx === index}
-                      renderMode={renderMode}
-                      regex={regex}
-                      subagentCards={subagentCards}
-                    />
-                  </div>
-                ))}
-                {shown < messages.length && (
-                  <>
-                    <div ref={sentinelRef} aria-hidden className="h-px" />
-                    <div className="flex items-center justify-center gap-3 py-2 text-[11px] text-muted">
-                      <span>
-                        {t("loadedMessages", {
-                          shown: formatNumber(shown),
-                          total: formatNumber(messages.length),
-                        })}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setVisible(messages.length)}
-                        className="font-medium text-accent hover:underline"
-                      >
-                        {t("showAllMessages")}
-                      </button>
+      {/* 大纲按这块区域自身的宽度显示或收起，跟随侧栏宽度、窗口宽度与内容宽度选择变化 */}
+      <div className="@container">
+        <div className="grid gap-5 @min-[880px]:grid-cols-[minmax(0,1fr)_224px] @min-[880px]:items-start">
+          <div className="min-w-0">
+            {findOpen && (
+              <FindBar
+                query={findQuery}
+                onQueryChange={setFindQuery}
+                current={hits.length > 0 ? activeHit : 0}
+                total={hits.length}
+                onPrev={prevHit}
+                onNext={nextHit}
+                onClose={() => setFindOpen(false)}
+                focusToken={findFocus}
+              />
+            )}
+            {messages.length === 0 ? (
+              <CenterMessage
+                icon={<MessageSquare size={28} />}
+                title={t("noMessagesInSession")}
+              />
+            ) : (
+              <CollapseContext.Provider value={collapse}>
+                <div ref={listRef} className="space-y-3">
+                  {messages.slice(0, visible).map((message, index) => (
+                    <div
+                      key={message.uuid || index}
+                      id={`msg-${index}`}
+                      className="cv-auto"
+                    >
+                      <MessageBubble
+                        message={message}
+                        highlighted={highlightIdx === index}
+                        renderMode={renderMode}
+                        regex={regex}
+                        subagentCards={subagentCards}
+                      />
                     </div>
-                  </>
-                )}
-              </div>
-            </CollapseContext.Provider>
-          )}
+                  ))}
+                  {shown < messages.length && (
+                    <>
+                      <div ref={sentinelRef} aria-hidden className="h-px" />
+                      <div className="flex items-center justify-center gap-3 py-2 text-[11px] text-muted">
+                        <span>
+                          {t("loadedMessages", {
+                            shown: formatNumber(shown),
+                            total: formatNumber(messages.length),
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setVisible(messages.length)}
+                          className="font-medium text-accent hover:underline"
+                        >
+                          {t("showAllMessages")}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </CollapseContext.Provider>
+            )}
+          </div>
+          <Outline
+            turns={outline}
+            activeIndex={highlightIdx ?? activeTurn}
+            onJump={jumpTo}
+          />
         </div>
-        <Outline
-          turns={outline}
-          activeIndex={highlightIdx ?? activeTurn}
-          onJump={jumpTo}
-        />
       </div>
     </>
   );
