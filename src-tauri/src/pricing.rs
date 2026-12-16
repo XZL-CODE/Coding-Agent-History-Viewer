@@ -2,8 +2,8 @@
 //!
 //! Rates are USD per million tokens at each model's standard list price (introductory or
 //! promotional prices are not used). Claude and Codex rates were last checked against the
-//! Anthropic and OpenAI API pricing pages on 2026-12-01; GPT-6.3 Astra was added from the OpenAI
-//! pricing page on 2026-12-16. The Gemini rates were checked against the Gemini API pricing page
+//! Anthropic and OpenAI API pricing pages on 2026-12-01; GPT-6.3 Astra and GPT-5.6 Sol were added
+//! from the OpenAI pricing page on 2026-12-16. The Gemini rates were checked against the Gemini API pricing page
 //! on 2026-11-26. Grok Build rates are the Grok Build model price page as of 2026-12-03, plus its
 //! GPT-6.3 Astra row read on 2026-12-16 (its API-pool prices; Auto priced as Composer 2.5 and
 //! marked approximate).
@@ -87,8 +87,6 @@ const CLAUDE_RATES: &[Rate] = &[
     rate("claude-3-haiku", 0.25, 0.025, 0.3125, 1.25),
 ];
 
-/// `gpt-5.6-sol` stays unpriced: on 2026-12-01 the OpenAI pricing page still showed its rate next
-/// to a promotion that ended 2026-11-30, without saying whether that is the standard price.
 /// OpenAI also lists cache write rates, but Codex rollouts record no cache writes.
 const CODEX_RATES: &[Rate] = &[
     openai_long("gpt-6.3-astra", 8.0, 0.4, 40.0),
@@ -99,6 +97,9 @@ const CODEX_RATES: &[Rate] = &[
     openai_long("gpt-6-astra", 10.0, 1.0, 50.0),
     openai_long("gpt-6-sol", 2.0, 0.2, 10.0),
     openai_long("gpt-6-luna", 0.1, 0.01, 0.5),
+    // On 2026-12-01 this rate sat next to a promotion that had ended; by 2026-12-16 the pricing
+    // and model pages list it as the standard price.
+    openai_long("gpt-5.6-sol", 5.0, 0.5, 30.0),
     openai_long("gpt-5.6-terra", 2.0, 0.2, 12.0),
     openai_long("gpt-5.6-luna", 0.2, 0.02, 1.2),
     // Pro models have no cached-input rate.
@@ -779,7 +780,7 @@ mod tests {
 
     #[test]
     fn ambiguous_or_unknown_models_are_not_priced() {
-        assert!(estimate_cost(Agent::Codex, "gpt-5.6-sol", usage(100, 0, 0, 100)).is_none());
+        assert!(estimate_cost(Agent::Codex, "gpt-5.6-nova", usage(100, 0, 0, 100)).is_none());
         assert!(estimate_cost(Agent::Claude, "unknown-model", usage(100, 0, 0, 100)).is_none());
     }
 
@@ -799,6 +800,7 @@ mod tests {
             ("gpt-6-astra", 10.0, 1.0, 50.0),
             ("gpt-6-sol", 2.0, 0.2, 10.0),
             ("gpt-6-luna", 0.1, 0.01, 0.5),
+            ("gpt-5.6-sol", 5.0, 0.5, 30.0),
             ("gpt-5.6-terra", 2.0, 0.2, 12.0),
             ("gpt-5.6-luna", 0.2, 0.02, 1.2),
             ("gpt-5.5-pro", 30.0, 30.0, 180.0),
