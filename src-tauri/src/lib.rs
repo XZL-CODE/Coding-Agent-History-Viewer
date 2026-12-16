@@ -1,5 +1,6 @@
 // 模块声明为 pub：tests/ 下的集成测试（golden 测试）需要访问 parser 等模块。
 pub mod antigravity_parser;
+pub mod app_menu;
 pub mod codex_parser;
 pub mod commands;
 pub mod content_search;
@@ -27,7 +28,12 @@ use state::AppState;
 /// Tauri 应用入口
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // macOS 菜单的 ⌘W 改为关会话标签，见 app_menu
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(app_menu::build);
+    builder
+        .on_menu_event(app_menu::handle)
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

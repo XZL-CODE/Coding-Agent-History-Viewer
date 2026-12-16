@@ -16,7 +16,7 @@ import {
 import { clipChars, plainSummary } from "@/lib/plainText";
 import { Badge } from "@/components/ui";
 import { AgentBadge } from "@/components/AgentBadge";
-import { Collapsible } from "./Collapsible";
+import { BlockKeyContext, Collapsible } from "./Collapsible";
 import { Markdown } from "./Markdown";
 import { MarkText } from "./MarkText";
 import { AttachmentBlock, ToolResultBlock, ToolUseBlock } from "./ToolBlock";
@@ -197,12 +197,15 @@ function messagePlainText(message: ChatMessage): string {
 
 export const MessageBubble = memo(function MessageBubble({
   message,
+  index,
   highlighted,
   renderMode,
   regex,
   subagentCards,
 }: {
   message: ChatMessage;
+  /** 消息在会话里的序号；折叠块按「消息序号:块序号」记住展开状态 */
+  index: number;
   highlighted: boolean;
   renderMode: RenderMode;
   regex: RegExp | null;
@@ -253,15 +256,18 @@ export const MessageBubble = memo(function MessageBubble({
         )}
       </div>
       <div className="space-y-2">
-        {message.blocks.map((block, index) => (
-          <BlockView
-            key={index}
-            block={block}
-            markdown={markdown}
-            toolMarkdown={renderMode === "rendered"}
-            regex={regex}
-            subagentUsage={subagentCards?.get(subagentCardKey(message.uuid, index))}
-          />
+        {message.blocks.map((block, blockIndex) => (
+          <BlockKeyContext.Provider key={blockIndex} value={`${index}:${blockIndex}`}>
+            <BlockView
+              block={block}
+              markdown={markdown}
+              toolMarkdown={renderMode === "rendered"}
+              regex={regex}
+              subagentUsage={subagentCards?.get(
+                subagentCardKey(message.uuid, blockIndex)
+              )}
+            />
+          </BlockKeyContext.Provider>
         ))}
       </div>
       {isSystem && message.agent === "claude" && (

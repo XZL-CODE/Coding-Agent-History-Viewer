@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
@@ -18,13 +18,15 @@ import {
   encodePath,
   formatDuration,
   formatNumber,
-  isAgent,
   prettyPath,
 } from "@/lib/utils";
 import { errMessage } from "@/lib/api";
 import { AgentBadge } from "@/components/AgentBadge";
 import { ContentWidthFrame } from "@/components/conversation/ContentWidth";
 import { ConversationView } from "@/components/conversation/ConversationView";
+import type { SessionPageProps } from "@/components/conversation/memory";
+import { buildOutline } from "@/components/conversation/Outline";
+import { useTabs } from "@/components/tabs/TabsProvider";
 import { UsagePanel } from "@/components/conversation/UsagePanel";
 import { buildSubagentCards } from "@/components/conversation/SubagentUsage";
 import {
@@ -63,16 +65,29 @@ function resumeCommandFor(
   }
 }
 
-export function ConversationDetail() {
-  const { agent: agentParam, sessionId } = useParams();
-  const agent: Agent = isAgent(agentParam) ? agentParam : "claude";
-  const navigate = useNavigate();
+/** 本机会话详情，显示在会话标签里 */
+export function ConversationDetail({
+  agent,
+  sessionId,
+  jump,
+  memory,
+  onMemoryChange,
+  onLoaded,
+}: { agent: Agent; sessionId: string } & SessionPageProps) {
   const t = useT();
-  const { data, isLoading, isError, error } = useConversation(
-    agent,
-    sessionId ?? null
-  );
+  const { activate } = useTabs();
+  const { data, isLoading, isError, error } = useConversation(agent, sessionId);
   const { copied, copy } = useCopy();
+
+  // 加载出来后把标题（第一句 Prompt）、文件夹与来源报给标签
+  useEffect(() => {
+    if (!data) return;
+    onLoaded({
+      title: buildOutline(data.messages)[0]?.preview ?? "",
+      project: data.project,
+      agent: data.agent,
+    });
+  }, [data, onLoaded]);
 
   const messages = data?.messages ?? EMPTY_MESSAGES;
   const subagentCards = useMemo(
@@ -110,7 +125,8 @@ export function ConversationDetail() {
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => navigate(-1)}
+        onClick={() => activate(null)}
+        title={t("backToBrowse")}
         className="mb-4 -ml-2"
       >
         <ArrowLeft size={14} />
@@ -133,6 +149,9 @@ export function ConversationDetail() {
         <ConversationView
           messages={messages}
           subagentCards={subagentCards}
+          jump={jump}
+          memory={memory}
+          onMemoryChange={onMemoryChange}
           header={({ turns, jumpTo, callIndexByKey, messageIndexByUuid }) => (
             <div className="mb-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

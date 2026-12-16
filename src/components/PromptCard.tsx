@@ -26,6 +26,7 @@ import {
 import { Highlight } from "./Highlight";
 import { Badge } from "./ui";
 import { AgentBadge } from "./AgentBadge";
+import { SessionLink } from "./tabs/SessionLink";
 
 const originLabelKey: Record<PromptOrigin, DictKey> = {
   history: "originHistory",
@@ -138,13 +139,18 @@ export function PromptCard({
             {copied ? <Check size={12} /> : <Copy size={12} />}
           </button>
           {entry.sessionId && entry.hasConversation && (
-            <Link
-              to={`/conversation/${entry.agent}/${entry.sessionId}?t=${entry.timestamp}`}
+            <SessionLink
+              target={{
+                kind: "conversation",
+                agent: entry.agent,
+                sessionId: entry.sessionId,
+              }}
+              options={{ project: entry.project, jump: { timestamp: entry.timestamp } }}
               className="flex items-center gap-1 font-medium text-accent hover:underline"
             >
               <MessageSquare size={11} />
               {t("viewConversation")}
-            </Link>
+            </SessionLink>
           )}
         </span>
       </div>
