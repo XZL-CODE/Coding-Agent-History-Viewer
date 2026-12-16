@@ -1,11 +1,11 @@
 // 会话列表的一行：文件夹页的会话页签与「导出」页共用。
 
-import { Link } from "react-router-dom";
 import { Clock, Folder, GitBranch } from "lucide-react";
 import { AgentBadge } from "@/components/AgentBadge";
 import { Badge } from "@/components/ui";
 import { useT } from "@/i18n";
-import { plainSummary } from "@/lib/plainText";
+import { clipChars, plainSummary } from "@/lib/plainText";
+import { SessionLink } from "@/components/tabs/SessionLink";
 import type { SessionRef, SessionSummary } from "@/lib/types";
 import {
   absoluteTime,
@@ -126,12 +126,20 @@ export function SessionRow({
   );
   if (!selectable) {
     return (
-      <Link
-        to={`/conversation/${session.agent}/${session.sessionId}`}
+      <SessionLink
+        target={{
+          kind: "conversation",
+          agent: session.agent,
+          sessionId: session.sessionId,
+        }}
+        options={{
+          title: clipChars(plainSummary(session.title), 90),
+          project: session.project,
+        }}
         className={cn(rowClass, "border-border")}
       >
         {content}
-      </Link>
+      </SessionLink>
     );
   }
   return (

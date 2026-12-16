@@ -23,6 +23,9 @@ import { GLOBAL_SEARCH_INPUT_ID, SearchBar } from "./SearchBar";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
 import { SidebarResizer } from "./SidebarResizer";
+import { TabBar } from "./tabs/TabBar";
+import { ScrollPane, SessionPanes } from "./tabs/TabPanes";
+import { useTabs } from "./tabs/TabsProvider";
 import { ThemeToggle } from "./ThemeToggle";
 import { Button } from "./ui";
 
@@ -80,6 +83,7 @@ export function Layout() {
   const navigate = useNavigate();
   const t = useT();
   const { lang, setLang } = useLang();
+  const { active: activeTab } = useTabs();
 
   // 路由进入新文件夹时登记搜索范围并重置详情筛选；离开搜索页时清空搜索框。
   useEffect(() => {
@@ -251,10 +255,15 @@ export function Layout() {
           <Sidebar />
           <SidebarResizer onResize={sidebar.resize} onReset={sidebar.reset} />
         </div>
-        <div className="relative min-h-0 min-w-0">
+        <div className="relative flex min-h-0 min-w-0 flex-col">
           <IndexProgressBar />
-          <main className="h-full min-h-0 min-w-0 overflow-y-auto bg-background">
-            <Outlet />
+          <TabBar />
+          {/* 「浏览」与各会话标签各有自己的滚动区，见 TabPanes */}
+          <main className="min-h-0 min-w-0 flex-1 bg-background">
+            <ScrollPane active={activeTab === null}>
+              <Outlet />
+            </ScrollPane>
+            <SessionPanes />
           </main>
         </div>
       </div>

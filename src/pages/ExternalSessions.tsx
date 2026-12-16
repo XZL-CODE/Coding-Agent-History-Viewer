@@ -3,7 +3,6 @@
 // 也不进入项目列表、统计与搜索。
 
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
@@ -38,6 +37,8 @@ import {
   Spinner,
 } from "@/components/ui";
 import { AgentBadge } from "@/components/AgentBadge";
+import { SessionLink } from "@/components/tabs/SessionLink";
+import { useTabs } from "@/components/tabs/TabsProvider";
 
 /** 临时 / 已保留 状态标签 */
 export function ExternalStatusBadge({ kept }: { kept: boolean }) {
@@ -141,12 +142,13 @@ function ImportResultRow({
         <>
           <span className="text-muted">→</span>
           {item.id && (
-            <Link
-              to={`/external/${encodeURIComponent(item.id)}`}
+            <SessionLink
+              target={{ kind: "external", id: item.id }}
+              options={{ title: clipChars(plainSummary(title ?? ""), 90) }}
               className="min-w-0 max-w-[min(100%,28rem)] truncate text-accent hover:underline"
             >
               {clipChars(plainSummary(title ?? ""), TITLE_CHARS) || t("untitledSession")}
-            </Link>
+            </SessionLink>
           )}
           {item.variant && (
             <Badge tone="outline">
@@ -181,12 +183,16 @@ function ExternalSessionRow({
     <li className="rounded-lg border border-border bg-surface p-3.5 transition-colors hover:border-accent/40">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <Link
-            to={`/external/${encodeURIComponent(session.id)}`}
+          <SessionLink
+            target={{ kind: "external", id: session.id }}
+            options={{
+              title: clipChars(plainSummary(session.title), 90),
+              project: session.project,
+            }}
             className="line-clamp-2 text-sm font-medium text-foreground transition-colors hover:text-accent"
           >
             {clipChars(plainSummary(session.title), TITLE_CHARS) || t("untitledSession")}
-          </Link>
+          </SessionLink>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
             <AgentBadge agent={session.agent} />
             {session.project && (
@@ -248,7 +254,7 @@ function ExternalSessionRow({
 
 export function ExternalSessions() {
   const t = useT();
-  const navigate = useNavigate();
+  const { openSession, closeTarget } = useTabs();
   const { data, isLoading, isError, error } = useExternalSessions();
   const refresh = useRefreshExternalSessions();
 
@@ -296,7 +302,7 @@ export function ExternalSessions() {
       const failed = result.items.some((item) => item.error);
       if (okIds.size === 1 && !failed) {
         const [id] = Array.from(okIds);
-        navigate(`/external/${encodeURIComponent(id)}`);
+        openSession({ kind: "external", id });
         return;
       }
       setImportResult(result);
@@ -325,6 +331,7 @@ export function ExternalSessions() {
     setActionError(null);
     try {
       await api.deleteExternalSession(id);
+      closeTarget({ kind: "external", id });
       await refresh(id);
     } catch (e) {
       setActionError(errMessage(e));

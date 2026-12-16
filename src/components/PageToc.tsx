@@ -16,7 +16,7 @@ const ACTIVE_OFFSET = 96;
 
 /**
  * 页内目录：点击平滑滚到对应区块，滚动时高亮当前区块。
- * 放在页面的滚动区域（Layout 的 main）之内，sticky 跟随滚动。
+ * 放在页面的滚动区域（标签的滚动区，`[data-scroll-root]`）之内，sticky 跟随滚动。
  */
 export function PageToc({
   items,
@@ -30,7 +30,7 @@ export function PageToc({
   const [active, setActive] = useState<string | null>(null);
 
   useEffect(() => {
-    const scroller = asideRef.current?.closest("main");
+    const scroller = asideRef.current?.closest<HTMLElement>("[data-scroll-root]");
     if (!scroller || items.length === 0) return;
     let frame = 0;
     const update = () => {

@@ -5,9 +5,10 @@ import { Link } from "react-router-dom";
 import { Brain, Folder, MessageSquare, Wrench } from "lucide-react";
 import type { ConversationHit } from "@/lib/types";
 import { useT } from "@/i18n";
-import { plainSummary } from "@/lib/plainText";
+import { clipChars, plainSummary } from "@/lib/plainText";
 import { absoluteTime, cn, encodePath, prettyPath } from "@/lib/utils";
 import { AgentBadge } from "./AgentBadge";
+import { SessionLink } from "./tabs/SessionLink";
 import { Highlight } from "./Highlight";
 import { Badge } from "./ui";
 
@@ -53,11 +54,6 @@ function HitRow({
   showAgentBadge: boolean;
 }) {
   const t = useT();
-  const params = new URLSearchParams({
-    m: hit.messageUuid,
-    t: String(hit.timestamp),
-    q: query,
-  });
   const kindLabel =
     hit.kind === "thinking"
       ? t("hitKindThinking")
@@ -65,9 +61,12 @@ function HitRow({
         ? t("hitKindTool", { name: hit.toolName ?? "tool" })
         : null;
   return (
-    <Link
-      to={`/conversation/${hit.agent}/${hit.sessionId}?${params.toString()}`}
-      title={t("openAtMessage")}
+    <SessionLink
+      target={{ kind: "conversation", agent: hit.agent, sessionId: hit.sessionId }}
+      options={{
+        jump: { uuid: hit.messageUuid, timestamp: hit.timestamp, query },
+      }}
+      tooltip={t("openAtMessage")}
       className="block rounded-md px-3 py-2 transition-colors hover:bg-surface-2/70"
     >
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
@@ -91,7 +90,7 @@ function HitRow({
       >
         <Highlight text={hit.snippet} ranges={hit.matchRanges} />
       </div>
-    </Link>
+    </SessionLink>
   );
 }
 
@@ -117,13 +116,22 @@ export function ConversationHits({
         >
           <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-2.5">
             {showAgentBadge && <AgentBadge agent={group.agent} />}
-            <Link
-              to={`/conversation/${group.agent}/${group.sessionId}?q=${encodeURIComponent(query)}`}
+            <SessionLink
+              target={{
+                kind: "conversation",
+                agent: group.agent,
+                sessionId: group.sessionId,
+              }}
+              options={{
+                title: clipChars(plainSummary(group.title), 90),
+                project: group.project,
+                jump: { query },
+              }}
               className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium text-foreground hover:text-accent"
             >
               <MessageSquare size={13} className="shrink-0 text-muted" />
               <span className="truncate">{plainSummary(group.title) || t("untitledSession")}</span>
-            </Link>
+            </SessionLink>
             <span className="text-[11px] text-muted">
               {t("hitCountInSession", { count: group.hits.length })}
             </span>

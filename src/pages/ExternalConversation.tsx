@@ -1,8 +1,8 @@
 // 外部会话详情：用本机会话同一套对话查看器阅读导入的 Markdown。
 // 只读文件里有的信息：没有用量明细、导出与 Resume 命令；「完整 / 只看对话」切换详细版与简洁版。
 
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
@@ -40,6 +40,8 @@ import { api, errMessage } from "@/lib/api";
 import { AgentBadge } from "@/components/AgentBadge";
 import { ContentWidthFrame } from "@/components/conversation/ContentWidth";
 import { ConversationView } from "@/components/conversation/ConversationView";
+import type { SessionPageProps } from "@/components/conversation/memory";
+import { useTabs } from "@/components/tabs/TabsProvider";
 import { RemoteImagesBlockedContext } from "@/components/conversation/Markdown";
 import {
   ExternalDeleteButton,
@@ -57,9 +59,16 @@ function readView(): ExternalView {
   }
 }
 
-export function ExternalConversation() {
-  const { id } = useParams();
+/** 外部会话详情，显示在会话标签里 */
+export function ExternalConversation({
+  id,
+  jump,
+  memory,
+  onMemoryChange,
+  onLoaded,
+}: { id: string } & SessionPageProps) {
   const navigate = useNavigate();
+  const { activate, closeTarget } = useTabs();
   const t = useT();
   const { copied, copy } = useCopy();
   const refresh = useRefreshExternalSessions();
@@ -76,7 +85,7 @@ export function ExternalConversation() {
   };
 
   const { data, isLoading, isError, error, isPlaceholderData } =
-    useExternalConversation(id ?? null, view);
+    useExternalConversation(id, view);
   const messages = data?.detail.messages ?? EMPTY_MESSAGES;
   // 切换期间沿用上一份内容，按钮先跟随用户的选择；加载完成后以后端实际返回的范围为准
   const shownView: ExternalView =
@@ -112,12 +121,23 @@ export function ExternalConversation() {
       setBusy(false);
       return;
     }
-    // 先离开详情页再刷新，已删除条目的详情直接移出缓存
-    navigate("/external", { replace: true });
+    // 先关掉这个标签、回到外部会话列表再刷新，已删除条目的详情直接移出缓存
+    closeTarget({ kind: "external", id: entryId });
+    navigate("/external");
     void refresh(entryId);
   };
 
   const summary = data?.summary;
+
+  // 加载出来后把标题、文件夹与来源报给标签
+  useEffect(() => {
+    if (!summary) return;
+    onLoaded({
+      title: clipChars(plainSummary(summary.title), 90),
+      project: summary.project,
+      agent: summary.agent,
+    });
+  }, [summary, onLoaded]);
   const detail = data?.detail;
   const sourceFiles = summary
     ? [
@@ -297,7 +317,8 @@ export function ExternalConversation() {
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => navigate(-1)}
+        onClick={() => activate(null)}
+        title={t("backToBrowse")}
         className="mb-4 -ml-2"
       >
         <ArrowLeft size={14} />
@@ -333,6 +354,10 @@ export function ExternalConversation() {
             messages={messages}
             header={() => header}
             toolbarExtra={viewToggle}
+            jump={jump}
+            memory={memory}
+            onMemoryChange={onMemoryChange}
+            stateScope={shownView}
           />
         </RemoteImagesBlockedContext.Provider>
       ) : null}

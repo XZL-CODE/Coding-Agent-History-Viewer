@@ -1,10 +1,9 @@
-// 会话详情的内容宽度：标准 / 宽 / 超宽，选择记在本机，本机会话与外部会话共用。
+// 会话详情的内容宽度：标准 / 宽 / 超宽，选择记在本机，本机会话、外部会话与所有会话标签共用。
 // 外框按所选一档限制最大宽度，窗口比它窄时铺满主内容区；外框同时实时量出主内容区的可用宽度，
 // 窗口不够宽、某一档看起来与更窄的一档相同时，选择器里把它标淡并说明原因。
 
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -13,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { useT, type DictKey } from "@/i18n";
+import { useStoredPreference } from "@/hooks/useStoredPreference";
 import { cn } from "@/lib/utils";
 
 export type ContentWidth = "standard" | "wide" | "ultra";
@@ -33,13 +33,8 @@ const LABEL_KEY: Record<ContentWidth, DictKey> = {
   ultra: "contentWidthUltra",
 };
 
-function readWidth(): ContentWidth {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return CONTENT_WIDTHS.find((width) => width === saved) ?? "standard";
-  } catch {
-    return "standard";
-  }
+function parseWidth(raw: string | null): ContentWidth {
+  return CONTENT_WIDTHS.find((width) => width === raw) ?? "standard";
 }
 
 /** 主内容区宽 available 像素时，这一档实际呈现的外框宽度 */
@@ -59,7 +54,7 @@ const ContentWidthContext = createContext<ContentWidthState | null>(null);
 
 /** 会话详情页的外框：按所选宽度限制最大宽度，并向选择器提供可用宽度 */
 export function ContentWidthFrame({ children }: { children: ReactNode }) {
-  const [width, setWidthState] = useState<ContentWidth>(readWidth);
+  const [width, setWidth] = useStoredPreference(STORAGE_KEY, parseWidth);
   const [available, setAvailable] = useState<number | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
 
@@ -72,15 +67,6 @@ export function ContentWidthFrame({ children }: { children: ReactNode }) {
     const observer = new ResizeObserver(measure);
     observer.observe(parent);
     return () => observer.disconnect();
-  }, []);
-
-  const setWidth = useCallback((next: ContentWidth) => {
-    setWidthState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      /* 忽略持久化失败 */
-    }
   }, []);
 
   const state = useMemo(
