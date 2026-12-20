@@ -1,20 +1,57 @@
 <div align="center">
 
-<img src="src-tauri/icons/icon.png" width="120" alt="Coding Agent History Viewer" />
+<img src="src-tauri/icons/icon.png" width="80" alt="" />
 
 # Coding Agent History Viewer
 
-**本地、只读地浏览 Claude Code、OpenAI Codex、Antigravity、Grok Build、DeepSeek Harness 与 Freehand 的 Prompt、会话和用量**
+**按项目搜索编程助手的本地会话，找回当时的判断和代码改动。**
 
-[English](./README.md) · 简体中文
+[下载 macOS / Windows 版](https://github.com/XZL-CODE/Coding-Agent-History-Viewer/releases/latest) · [反馈问题](https://github.com/XZL-CODE/Coding-Agent-History-Viewer/issues/new) · [English](./README.md)
 
 </div>
 
----
+上周把重试次数从 3 改成了 5，当时为什么改？即使记不清问的是哪个助手，也可以搜一次 `retry_limit`，把讨论和补丁分别打开，对照着看。
 
-Coding Agent History Viewer 是一个 Tauri 桌面应用。它在本机扫描 Claude Code、OpenAI Codex、Antigravity（Antigravity CLI 及它接替的 Gemini CLI）、Grok Build（原 Cursor：Grok Build TUI、Grok CLI、桌面应用及旧版 Cursor CLI）、DeepSeek Harness（`dsh`）与 Freehand（`freehand`）的历史记录，按工作目录聚合 Prompt、会话、工具调用和 Token 用量。应用只在检查和下载更新时访问 GitHub，不会把历史上传到任何服务。
+![示意图，使用虚构数据。在同一项目里找到 Claude Code 的分析和 Codex 的补丁。](./docs/images/search-zh-CN.svg)
+
+支持 **Claude Code、OpenAI Codex、Antigravity、Grok Build、DeepSeek Harness 和 Freehand**。也能读取旧版 Gemini CLI 和 Cursor CLI 的部分历史。只用其中一种也能工作。同一工作目录下的会话会归在一起。
+
+## 下载与安装
+
+打开[最新版本](https://github.com/XZL-CODE/Coding-Agent-History-Viewer/releases/latest)，在 **Assets** 中按文件名末尾选择安装包。
+
+| 系统 | 下载文件 | 如何选择 |
+| --- | --- | --- |
+| macOS | `*_universal.dmg` | Apple Silicon 和 Intel 通用 |
+| Windows x64 | `*_x64-setup.exe` | 常规安装 |
+| Windows x64 | `*_x64_en-US.msi` | 需要 MSI 分发时选用 |
+
+首次安装无需下载 `.sig`、`latest.json`、`.app.tar.gz` 或源代码。当前安装包没有系统代码签名，请核对发布来源和该版本的安装说明。
+
+## 找回一次改动
+
+1. 在记录所在的电脑上启动应用。打开项目文件夹，或保留全部来源跨项目查找。
+2. 按 `⌘/Ctrl + K` 聚焦搜索框，选择「会话内容」，输入变量名、报错片段或记得的一句话。点击结果可跳到命中消息。
+3. 打开另一条结果，在两个标签页间切换。展开工具调用核对命令和补丁。若关键词只出现在工具输出里，请进入对应会话，展开输出后用 `⌘/Ctrl + F` 查找。
+
+**没有找到？** 先清除来源和文件夹筛选，确认在设置里启用了对应来源，再按 `⌘/Ctrl + R` 刷新。全局会话搜索按需扫描用户消息、助手回复、思考摘要和工具参数，工具输出不在扫描范围内。自定义过存储位置时，展开下方「技术参考」核对数据路径。
+
+## 查看用量与分享会话
+
+| 想做的事 | 操作 |
+| --- | --- |
+| 查哪个项目消耗最多 | 打开「Token 用量」，按时间、来源、文件夹和模型筛选。进入会话可查看每次调用。费用为估算值，实际支付以服务商账单为准。 |
+| 发给同事复盘 | 在「导出 → 导出会话」只选一条，保存为 Markdown。默认包含工具调用与思考过程，分享前建议取消勾选，并检查正文中的代码、密钥与路径。 |
+| 阅读同事发来的记录 | 选择「外部会话 → 导入 Markdown」。支持本应用导出的单会话文件，不能导入合并文件或普通笔记。外部会话不计入本机统计。 |
+
+> **数据边界**　浏览和搜索只读原始记录，索引缓存保存在本机。应用不上传历史。自动更新检查会访问 GitHub，可在设置中关闭。本地会话里的远程图片可能向图片站点发起请求。
+>
+> **导入前留意**　单独的 Claude Code 会话导入功能在确认后会写入配置的 Claude 项目目录（默认 `~/.claude/projects/`），可能覆盖同名文件。只想阅读导出的 Markdown 时，请用「外部会话」。
 
 ## 功能
+
+<details>
+<summary>展开全部功能、筛选项与导出选项</summary>
 
 - 在概览顶部按 **Claude Code / Codex / Antigravity / Grok Build / DeepSeek Harness / Freehand / 全部** 筛选，默认选择“全部”并在本机持久化选择。
 - **Token 用量页**：侧栏「Token 用量」参照 ccusage，按日、按周（周一起）、按月或按 Harness 汇总模型调用的 Token 与估算成本。Harness 可多选（都不选即全部），另可选日期范围、文件夹与模型；每个 Harness 一张合计卡片，按 Harness 堆叠的柱状图，明细表列出调用次数、非缓存输入、输出、缓存写、缓存读、总 Token 与成本，可按模型拆分。数字与概览用同一套去重后的调用和价格。设计决定见 [Agent Note：Token 用量页](.agents/notes/proposed/2026-12-09-token-usage-report.md)。
@@ -40,6 +77,8 @@ Coding Agent History Viewer 是一个 Tauri 桌面应用。它在本机扫描 Cl
 - **应用内更新**：启动后和运行期间每个整点自动检查 GitHub 上的新版本（可在设置中关闭），发现后在顶栏提示；点「立即更新」下载、核对签名后安装并重新打开应用。详见[应用内更新](#应用内更新)。
 - 只装了其中任何一个产品（例如只有 Freehand）也能建立索引；某个产品的数据目录不存在时，仍可正常浏览其他产品的数据。
 
+</details>
+
 ## 快捷键
 
 | 快捷键 | 作用 |
@@ -52,6 +91,11 @@ Coding Agent History Viewer 是一个 Tauri 桌面应用。它在本机扫描 Cl
 | ⌘/Ctrl + 1–9 | 切换标签：1 是「浏览」，9 是最后一个标签 |
 | Ctrl + Tab、Ctrl + Shift + Tab | 切到下一个 / 上一个标签 |
 | ⌘/Ctrl + W | 关闭当前会话标签；macOS 上只剩「浏览」时关闭窗口，⇧⌘W 直接关闭窗口 |
+
+## 技术参考
+
+<details>
+<summary>展开数据路径、格式兼容、统计规则、导入与隐私边界</summary>
 
 ## 数据路径
 
@@ -410,14 +454,16 @@ Claude Code 会把超大的工具输出写到 `projects/<目录名>/<会话ID>/t
 - Grok Build 的 SQLite（`session.sqlite`、`state.vscdb`、`store.db`）只以只读方式打开，只读会话正文用到的键；不读登录凭据，不访问 Grok Build 的账户接口，不写入 `~/.grok`、`~/.cursor` 或桌面应用数据目录。
 - DeepSeek Harness 只读会话日志，不读 `session.lock`、配置与凭据，不写入 `~/.dsh`。
 - Freehand 只读 `sessions/` 下的会话目录，不读 `trash/`、`trace/` 与凭据，不写入 `~/.freehand`。
-- 不上传、不遥测历史内容。联网只用于检查和下载更新：只请求本仓库 GitHub Release 上的版本清单和更新包，请求里不带任何历史内容；自动检查可在设置中关闭。
+- 不上传会话历史，不发送遥测。更新组件从本仓库的 GitHub Releases 获取版本清单与更新包，请求不含历史内容。可在设置中关闭自动检查。
 - 不修改或删除 `~/.codex` 及自定义 Codex 目录中的任何内容；对 `~/.claude` 唯一的写入是用户主动确认的会话导入，且只写 `projects/<目录名>/` 之下的会话文件，只覆盖同名文件，绝不删除。
 - 应用只写自身设置、索引缓存、窗口位置状态、用户主动导出的 Markdown 文件、用户主动导入的会话文件、用户选择保留的外部会话 Markdown（应用数据目录内），以及用户确认安装更新时替换应用自身；全文搜索按需读取会话文件，不写任何索引。
 - 对话里的链接只在用户点击时交给系统浏览器打开。本机会话 Markdown 里的远程图片会由界面直接加载；外部会话里的远程图片只显示为链接。
 
+</details>
+
 ## 开发与验证
 
-要求 Node.js 18+、pnpm 8+ 和 Rust 工具链。Rust 安装见 [`Rust工具链安装指南.md`](./Rust工具链安装指南.md)。
+建议与发布工作流对齐，使用 Node.js 22、pnpm 10 和稳定版 Rust。参阅[技术栈总览](./技术栈总览.md)、[开发文档](./开发文档.md)、[发布指南](./发布指南.md)和 [`Rust工具链安装指南.md`](./Rust工具链安装指南.md)。
 
 ```bash
 pnpm install

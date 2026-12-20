@@ -1,20 +1,57 @@
 <div align="center">
 
-<img src="src-tauri/icons/icon.png" width="120" alt="Coding Agent History Viewer" />
+<img src="src-tauri/icons/icon.png" width="80" alt="" />
 
 # Coding Agent History Viewer
 
-**A local, read-only viewer for Claude Code, OpenAI Codex, Antigravity, Grok Build, DeepSeek Harness and Freehand history**
+**Search local coding agent sessions by project. Trace a decision back to the conversation and the patch.**
 
-English · [简体中文](./README.zh-CN.md)
+[Download for macOS or Windows](https://github.com/XZL-CODE/Coding-Agent-History-Viewer/releases/latest) · [Report an issue](https://github.com/XZL-CODE/Coding-Agent-History-Viewer/issues/new) · [简体中文](./README.zh-CN.md)
 
 </div>
 
----
+Why did we raise the retry limit from 3 to 5 last week? Even if you forgot which agent you asked, search for `retry_limit` once, then open the discussion and the edit in separate tabs.
 
-Coding Agent History Viewer is a Tauri desktop application that scans Claude Code, OpenAI Codex, Antigravity (Antigravity CLI plus the Gemini CLI it replaced) Grok Build (formerly Cursor: the Grok Build TUI, Grok CLI, the desktop app and the old Cursor CLI), DeepSeek Harness (`dsh`) and Freehand (`freehand`) history locally and groups prompts, sessions, tool calls, and token usage by working directory. It only contacts GitHub to check for and download updates, and never uploads history.
+![Illustration with sample data showing a Claude Code discussion and a Codex patch for the same project.](./docs/images/search-en.svg)
+
+Works with **Claude Code, OpenAI Codex, Antigravity, Grok Build, DeepSeek Harness and Freehand**, including supported legacy Gemini CLI and Cursor CLI logs. Use any subset. Sessions that share a working directory appear under one project.
+
+## Download and install
+
+Open the [latest release](https://github.com/XZL-CODE/Coding-Agent-History-Viewer/releases/latest) and choose an installer under **Assets** by its filename ending.
+
+| Platform | File | Choose this for |
+| --- | --- | --- |
+| macOS | `*_universal.dmg` | Apple Silicon and Intel Macs |
+| Windows x64 | `*_x64-setup.exe` | Standard installation |
+| Windows x64 | `*_x64_en-US.msi` | MSI deployment |
+
+Skip `.sig`, `latest.json`, `.app.tar.gz` and source archives for a first install. The current installers lack OS code signing. Check the publisher and read the installation notes for that release.
+
+## Find a past change
+
+1. Launch the app on the machine that holds your logs. Choose a project folder or leave all sources selected to search across projects.
+2. Press `⌘/Ctrl + K`, select **Session content** and enter a variable name, error fragment or phrase. Pick a result to jump to the matching message.
+3. Open a second result in another tab. Expand tool calls to inspect commands and patches. If the text appeared only in tool output, open the session, expand that output and use `⌘/Ctrl + F`.
+
+**No matches?** Clear source and folder filters, check that the source is enabled in Settings and press `⌘/Ctrl + R` to refresh. Session content search scans user messages, assistant replies, thinking summaries and tool inputs on demand. It skips tool results. If you moved your logs, expand **Technical reference** below to check the paths.
+
+## Review usage and share a session
+
+| Task | Where to go |
+| --- | --- |
+| Investigate a usage spike | In **Token usage**, filter by date, source, folder or model. Open a session to inspect individual calls. Costs are estimates. Refer to your provider for billing. |
+| Send a session to a teammate | In **Export → Export sessions**, select one session and save it as Markdown. **Include tool calls & thinking** is on by default. Consider clearing it and check the text for code, secrets and local paths before sharing. |
+| Read a teammate’s export | Use **External sessions → Import Markdown** for single-session exports from this app. Merged exports and arbitrary notes are unsupported. External sessions stay out of local usage totals. |
+
+> **Privacy** Browsing and search leave original logs untouched. The index cache stays on your machine. The app does not upload your history. Automatic update checks contact GitHub and can be disabled in Settings. Remote images in local conversations may contact their hosts.
+>
+> **Before importing** The separate Claude Code session importer writes to the configured Claude projects folder (default `~/.claude/projects/`) after confirmation and can overwrite files with the same name. To read an exported Markdown file, use **External sessions**.
 
 ## Features
+
+<details>
+<summary>All features, filters and export options</summary>
 
 - Filter the overview by **Claude Code / Codex / Antigravity / Grok Build / DeepSeek Harness / Freehand / All**. All is the default and the choice is persisted locally.
 - **Token usage page**: a sidebar page in the spirit of ccusage that totals model-call tokens and estimated cost by day, week (from Monday), month or harness. Pick any number of harnesses (none means all), a date range, a folder and a model; one card per harness, a column chart stacked by harness, and a table with calls, uncached input, output, cache writes, cache reads, total tokens and cost that can split each row by model. Its numbers use the same deduplicated calls and prices as the overview. See the [Agent Note](.agents/notes/proposed/2026-12-09-token-usage-report.md).
@@ -39,7 +76,8 @@ Coding Agent History Viewer is a Tauri desktop application that scans Claude Cod
 - Search is its own route so the back button returns to results; window position and size are remembered; drag the sidebar's right edge to widen it (220–520 px, remembered; double-click resets), and with up to five sources shown they fit on one row with All from about 510 px, while six sit in four columns on two rows from about 470 px (narrower, they sit in two columns, All taking its own last row when an even number of sources is shown); the theme can follow the system.
 - **In-app updates**: checks GitHub for a newer version at startup and on every hour while the app is open (can be turned off in Settings) and shows it in the toolbar; "Update now" downloads it, verifies its signature, installs it and reopens the app. See [In-app updates](#in-app-updates).
 - Any one product is enough to build the index (for example, only Freehand); a product whose data directory is missing does not stop the others from loading.
-- Continue working when any product's data directory is absent.
+
+</details>
 
 ## Keyboard shortcuts
 
@@ -53,6 +91,11 @@ Coding Agent History Viewer is a Tauri desktop application that scans Claude Cod
 | ⌘/Ctrl + 1–9 | Switch tabs: 1 is Browse, 9 is the last tab |
 | Ctrl + Tab, Ctrl + Shift + Tab | Next / previous tab |
 | ⌘/Ctrl + W | Close the current session tab; on macOS, closes the window when only Browse is left, and ⇧⌘W closes the window |
+
+## Technical reference
+
+<details>
+<summary>Data locations, format support, accounting rules, imports and privacy</summary>
 
 ## Data paths and precedence
 
@@ -291,7 +334,7 @@ The index builds on a background thread and reports progress while other queries
 
 Full-text conversation search builds no index: each search streams the session files in the current scope in parallel, prefilters raw lines with a case-insensitive byte search, and parses only matching lines. It covers user messages, assistant replies, thinking summaries, and tool-call inputs; tool results (file contents, command output) and injected developer/system or `AGENTS.md` context never match. Grok Build conversations live in databases, DeepSeek Harness logs are compressed and a Freehand session is a directory, so their messages are matched one by one as the detail view shows them, covering the same user messages, replies, thinking and tool-call inputs. Every keyword must appear in the same message. At most 20 hits per session and 300 in total are returned, with a notice when results are truncated.
 
-The application does not read Codex `auth.json`, does not use private Codex SQLite tables as its primary source, reads no Antigravity credentials, SQLite or protobuf files, opens Grok Build's SQLite databases (`session.sqlite`, `state.vscdb`, `store.db`) read-only and reads only the keys a conversation needs, reads no Grok Build credentials and calls no Grok Build account API, reads only DeepSeek Harness session logs (no lock file, configuration or credentials), reads only Freehand's `sessions/` (not `trash/`, `trace/` or credentials), makes no history upload or telemetry request, never writes under `~/.gemini`, `~/.grok`, `~/.cursor`, `~/.dsh`, `~/.freehand` or the desktop app's data directory, and never deletes data under any product's root. The only write into `~/.claude` is a session import the user confirmed, which touches only session files below `projects/<dir>/`, overwrites same-named files and never deletes anything. Beyond that it writes only its own settings, index cache, window state, Markdown files explicitly exported by the user, external-session Markdown the user chose to keep (inside the app's data directory), and its own application files when the user installs an update. Its only network traffic is the update check and download from this repository's GitHub Releases, which carries no history; the automatic check can be turned off in Settings. Links inside conversations open in the system browser only when clicked; remote images in local conversations load directly, while those in external sessions show as links.
+The application does not read Codex `auth.json`, does not use private Codex SQLite tables as its primary source, reads no Antigravity credentials, SQLite or protobuf files, opens Grok Build's SQLite databases (`session.sqlite`, `state.vscdb`, `store.db`) read-only and reads only the keys a conversation needs, reads no Grok Build credentials and calls no Grok Build account API, reads only DeepSeek Harness session logs (no lock file, configuration or credentials), reads only Freehand's `sessions/` (not `trash/`, `trace/` or credentials), makes no history upload or telemetry request, never writes under `~/.gemini`, `~/.grok`, `~/.cursor`, `~/.dsh`, `~/.freehand` or the desktop app's data directory, and never deletes data under any product's root. The only write into `~/.claude` is a session import the user confirmed, which touches only session files below `projects/<dir>/`, overwrites same-named files and never deletes anything. Beyond that it writes only its own settings, index cache, window state, Markdown files explicitly exported by the user, external-session Markdown the user chose to keep (inside the app's data directory), and its own application files when the user installs an update. The updater contacts this repository's GitHub Releases for update checks and downloads without sending history. Automatic checks can be disabled in Settings. Links inside conversations open in the system browser only when clicked; remote images in local conversations load directly, while those in external sessions show as links.
 
 ## Importing Claude Code sessions
 
@@ -334,7 +377,11 @@ Claude Code stores very large tool outputs in `projects/<dir>/<session id>/tool-
 
 Files referenced with @ or uploaded are recorded as `attachment` lines; they render as a collapsed "Attachment: file name" block right after the user message and are exported when tool calls are included. Thinking blocks from cloud sessions carry only a signature with an empty body; such blocks are hidden.
 
+</details>
+
 ## Development and release checks
+
+Use Node.js 22, pnpm 10 and stable Rust to match the [release workflow](./.github/workflows/release.yml). See the [architecture overview](./技术栈总览.md), [developer guide](./开发文档.md) and [release guide](./发布指南.md) in Chinese.
 
 ```bash
 pnpm install

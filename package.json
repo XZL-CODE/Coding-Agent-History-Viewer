@@ -2,7 +2,7 @@
   "name": "coding-agent-history-viewer",
   "private": true,
   "version": "0.24.0",
-  "description": "Local history viewer for Claude Code and OpenAI Codex",
+  "description": "Search local coding agent sessions, review tool calls, compare token usage and export Markdown",
   "type": "module",
   "scripts": {
     "dev": "vite",

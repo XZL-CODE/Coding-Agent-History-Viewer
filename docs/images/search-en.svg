@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="336" viewBox="0 0 1120 336" role="img" aria-labelledby="title desc">
+  <title id="title">Recover the reason behind a config change</title>
+  <desc id="desc">Illustrative data. A retry_limit search connects two separate sessions in the same project.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", sans-serif; fill: #eef2fc; font-size: 21px; }
+      .label { font-size: 16px; font-weight: 600; letter-spacing: 1px; fill: #aebcd4; }
+      .note { font-size: 17px; fill: #afbed7; }
+      .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 20px; }
+      .accent { fill: #72e3c6; }
+      .active { fill: #c2d1ff; }
+    </style>
+  </defs>
+  <rect width="1120" height="336" rx="18" fill="#10192b"/>
+  <path d="M440 0v336" stroke="#324159"/>
+  <text x="32" y="38" class="label">SESSION SEARCH</text>
+  <text x="408" y="38" text-anchor="end" class="note">~/demo-api</text>
+  <rect x="28" y="57" width="384" height="50" rx="9" fill="#1b2840" stroke="#52688d"/>
+  <g fill="none" stroke="#afbed7" stroke-width="2.5">
+    <circle cx="55" cy="80" r="8"/>
+    <path d="M61 86l7 7"/>
+  </g>
+  <text x="84" y="89" class="mono">retry_limit</text>
+  <rect x="28" y="124" width="384" height="84" rx="10" fill="#19263d"/>
+  <circle cx="53" cy="150" r="5" fill="#f5ac83"/>
+  <text x="70" y="157" font-weight="600">Claude Code</text>
+  <text x="392" y="156" text-anchor="end" class="note">10:24</text>
+  <text x="49" y="188" class="note">Why did the retries stop?</text>
+  <rect x="28" y="220" width="384" height="88" rx="10" fill="#203254" stroke="#8baafe" stroke-width="2"/>
+  <circle cx="53" cy="247" r="5" fill="#72e3c6"/>
+  <text x="70" y="254" font-weight="600">Codex</text>
+  <text x="392" y="253" text-anchor="end" class="note">14:18</text>
+  <text x="49" y="286" class="active" style="font-size:18px">Adjust retries for read requests</text>
+  <text x="475" y="38" class="label">CODEX  /  14:18</text>
+  <text x="1087" y="38" class="note" text-anchor="end">EXAMPLE  ·  SAMPLE DATA</text>
+  <text x="475" y="87" font-size="23" font-weight="600">Reads fail too soon when the gateway is busy.</text>
+  <text x="475" y="124" class="active">Raise the read retry limit to 5. Keep writes unchanged.</text>
+  <rect x="472" y="149" width="615" height="123" rx="10" fill="#091224" stroke="#2d3c56"/>
+  <text x="493" y="179" class="mono" style="fill:#afbed7;font-size:17px">apply_patch  ·  config/reader.toml</text>
+  <path d="M473 193h613" stroke="#29374f"/>
+  <text x="493" y="222" class="mono" style="fill:#ffa39d">−  retry_limit = 3</text>
+  <text x="493" y="253" class="mono accent">+  retry_limit = 5</text>
+  <text x="475" y="306" class="note">Open both sessions in tabs to compare the reasoning and the edit.</text>
+</svg>
