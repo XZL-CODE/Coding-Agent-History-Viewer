@@ -1,7 +1,7 @@
 //! Agent-aware incremental index construction and aggregation.
 
 use crate::models::*;
-use crate::parser::{self, ConvFileResult, RawPrompt, SubagentInfo, UsageEntry};
+use crate::parser::{self, ConvFileResult, HistorySegment, RawPrompt, SubagentInfo, UsageEntry};
 use crate::pricing;
 use crate::state::DataPaths;
 use crate::{
@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEDUP_WINDOW_MS: i64 = 5 * 60 * 1000;
-const CACHE_VERSION: u32 = 10;
+const CACHE_VERSION: u32 = 11;
 /// Desktop sessions parsed over one database connection.
 const DESKTOP_BATCH: usize = 64;
 /// A desktop session waiting to be parsed: cache key, fingerprint, composer ID.
@@ -29,6 +29,9 @@ pub struct AppIndex {
     pub prompts: Vec<PromptEntry>,
     pub sessions: Vec<SessionSummary>,
     pub session_files: HashMap<(Agent, String), String>,
+    /// Codex sessions whose file continues earlier ones: those files, oldest first; see
+    /// [`codex_ancestors`].
+    pub session_ancestors: HashMap<(Agent, String), Vec<HistorySegment>>,
     /// Usage attributed per (agent, session id); see [`attribute_session_usage`].
     pub session_usage: HashMap<(Agent, String), SessionUsage>,
     /// Globally unique usage events (fork/resume copies removed), for on-demand range statistics.
@@ -54,6 +57,13 @@ impl AppIndex {
             .agent()
             .and_then(|agent| self.projects_by_agent.get(&agent))
             .unwrap_or(&self.projects_all)
+    }
+
+    /// The files a session's current file continues, oldest first. Empty for nearly every session.
+    pub fn ancestors_for(&self, agent: Agent, session_id: &str) -> &[HistorySegment] {
+        self.session_ancestors
+            .get(&(agent, session_id.to_string()))
+            .map_or(&[], Vec::as_slice)
     }
 
     pub fn stats_for(&self, filter: AgentFilter) -> &AppStats {
@@ -666,7 +676,21 @@ fn assemble_index(
     let winners = session_winners(paths, &conv);
     let usage_events = collect_unique_events(&conv);
     let (session_usage, usage_ownership) = attribute_session_usage(&conv, &usage_events);
-    let sessions = build_sessions(&winners, &session_usage);
+    let ancestors = codex_ancestors(paths, &conv, &winners);
+    let sessions = build_sessions(&winners, &ancestors, &session_usage);
+    let session_ancestors = ancestors
+        .iter()
+        .map(|(session_id, chain)| {
+            let segments = chain
+                .iter()
+                .map(|(result, end_ordinal)| HistorySegment {
+                    path: result.path.clone(),
+                    end_ordinal: *end_ordinal,
+                })
+                .collect();
+            ((Agent::Codex, session_id.to_string()), segments)
+        })
+        .collect();
     let session_files = winners
         .iter()
         .map(|result| {
@@ -723,6 +747,7 @@ fn assemble_index(
         prompts,
         sessions,
         session_files,
+        session_ancestors,
         session_usage,
         usage_events,
         usage_ownership,
@@ -1283,8 +1308,99 @@ fn session_winners<'a>(paths: &DataPaths, conv: &'a [ConvFileResult]) -> Vec<&'a
     values
 }
 
+/// The earlier files of a conversation, oldest first, each with the ordinal it is cut at.
+type AncestorChain<'a> = Vec<(&'a ConvFileResult, u64)>;
+
+/// Editing an earlier message in Codex leaves the conversation's file as it is and starts a new
+/// one with the same thread id. The new file holds only what follows the edit and names the file
+/// with everything before it, which can itself be such a file. A fork refers to its source the
+/// same way. Follow those references from every session's current file, keyed by session id.
+///
+/// The chain stops at a file that is not there, so the rest of the conversation still opens.
+fn codex_ancestors<'a>(
+    paths: &DataPaths,
+    conv: &'a [ConvFileResult],
+    winners: &[&'a ConvFileResult],
+) -> HashMap<&'a str, AncestorChain<'a>> {
+    let mut by_rollout_id: HashMap<&str, &ConvFileResult> = HashMap::new();
+    for result in conv.iter().filter(|result| result.agent == Agent::Codex) {
+        let Some(paginated) = &result.paginated else {
+            continue;
+        };
+        let slot = by_rollout_id
+            .entry(paginated.rollout_id.as_str())
+            .or_insert(result);
+        // Like Codex, prefer a live file over an archived copy of it.
+        if result.path.starts_with(&paths.codex.sessions) {
+            *slot = result;
+        }
+    }
+
+    let mut ancestors = HashMap::new();
+    for winner in winners {
+        let mut chain: AncestorChain = Vec::new();
+        let mut visited: HashSet<&Path> = HashSet::from([winner.path.as_path()]);
+        let mut current: &ConvFileResult = winner;
+        while let Some(base) = current
+            .paginated
+            .as_ref()
+            .and_then(|paginated| paginated.base.as_ref())
+        {
+            let Some(&earlier) = by_rollout_id.get(base.rollout_id.as_str()) else {
+                break;
+            };
+            if !visited.insert(earlier.path.as_path()) {
+                break;
+            }
+            chain.push((earlier, base.end_ordinal));
+            current = earlier;
+        }
+        if !chain.is_empty() {
+            chain.reverse();
+            ancestors.insert(winner.session_id.as_str(), chain);
+        }
+    }
+    ancestors
+}
+
+/// Make a session's summary describe the whole conversation instead of only its current file.
+/// Models are those of every call the files hold, like the usage, which also counts the calls
+/// of replaced turns.
+fn extend_summary(summary: &mut SessionSummary, chain: &AncestorChain) {
+    let title = chain.iter().find_map(|(result, end_ordinal)| {
+        let first = result.paginated.as_ref()?.first_prompt_ordinal?;
+        (first < *end_ordinal).then(|| result.first_prompt.clone())
+    });
+    if let Some(title) = title {
+        summary.title = title;
+    }
+    let mut models: Vec<String> = Vec::new();
+    for (result, end_ordinal) in chain {
+        if let Some(paginated) = &result.paginated {
+            summary.message_count += paginated
+                .message_ordinals
+                .iter()
+                .filter(|ordinal| *ordinal < end_ordinal)
+                .count();
+        }
+        // An edit keeps the session id; a fork is a session of its own that starts at the fork.
+        if result.session_id == summary.session_id {
+            summary.started_at = summary.started_at.min(result.started_at);
+            if summary.git_branch.is_none() {
+                summary.git_branch = result.git_branch.clone();
+            }
+        }
+        models.extend(result.models.iter().cloned());
+    }
+    models.append(&mut summary.models);
+    let mut seen = HashSet::new();
+    models.retain(|model| seen.insert(model.clone()));
+    summary.models = models;
+}
+
 fn build_sessions(
     conv: &[&ConvFileResult],
+    ancestors: &HashMap<&str, AncestorChain>,
     usage: &HashMap<(Agent, String), SessionUsage>,
 ) -> Vec<SessionSummary> {
     let mut sessions: Vec<SessionSummary> = conv
@@ -1308,6 +1424,14 @@ fn build_sessions(
                 .unwrap_or_default(),
         })
         .collect();
+    for summary in sessions
+        .iter_mut()
+        .filter(|summary| summary.agent == Agent::Codex)
+    {
+        if let Some(chain) = ancestors.get(summary.session_id.as_str()) {
+            extend_summary(summary, chain);
+        }
+    }
     sessions.sort_by(|left, right| {
         right
             .started_at
@@ -2185,6 +2309,7 @@ mod tests {
             project_hash: None,
             child_session_ids: Vec::new(),
             overhead_sample: None,
+            paginated: None,
             started_at,
             ended_at: started_at + 1_000,
             message_count: keys.len(),

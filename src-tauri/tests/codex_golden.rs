@@ -1,6 +1,7 @@
 //! Integration coverage for the fully synthetic Codex fixture tree.
 
 use cc_history_viewer_lib::codex_parser;
+use cc_history_viewer_lib::content_search;
 use cc_history_viewer_lib::indexer;
 use cc_history_viewer_lib::models::{Agent, AgentFilter, PromptOrigin};
 use cc_history_viewer_lib::state::{
@@ -818,4 +819,352 @@ fn spawn_agent_outputs_tie_codex_sub_agents_to_their_cards() {
         message.blocks[card.block_index].tool_name.as_deref(),
         Some("spawn_agent")
     );
+}
+
+// ----------------------------- Conversations split over several rollouts -----------------------------
+
+const THREAD: &str = "0a0a0a0a-0000-7000-8000-000000000001";
+const FIRST_EDIT: &str = "0a0a0a0a-0000-7000-8000-0000000000e1";
+const SECOND_EDIT: &str = "0a0a0a0a-0000-7000-8000-0000000000e2";
+const FORK: &str = "0b0b0b0b-0000-7000-8000-000000000002";
+const SIDE_THREAD: &str = "0c0c0c0c-0000-7000-8000-000000000003";
+
+/// A paginated rollout as Codex writes it: every record carries an ordinal, and a file that
+/// continues another starts right after the ordinal where it left that file.
+struct PaginatedRollout {
+    path: PathBuf,
+    minute: u32,
+    ordinal: u64,
+    lines: Vec<String>,
+}
+
+impl PaginatedRollout {
+    /// `rollout` differs from `thread` in the files Codex creates when a message is edited.
+    fn new(
+        sessions: &Path,
+        minute: u32,
+        thread: &str,
+        rollout: &str,
+        base: Option<(&str, u64)>,
+        extra_meta: serde_json::Value,
+    ) -> Self {
+        let ids = if thread == rollout {
+            thread.to_string()
+        } else {
+            format!("{thread}_{rollout}")
+        };
+        let mut meta = serde_json::json!({
+            "session_id": thread, "id": thread, "cwd": "/synthetic/edited", "source": "vscode",
+            "history_mode": "paginated", "timestamp": Self::timestamp(minute, 0),
+        });
+        if let Some((rollout_id, end_ordinal)) = base {
+            meta["history_base"] = serde_json::json!({
+                "thread_id": rollout_id, "end_ordinal_exclusive": end_ordinal, "end_byte_offset": 1,
+            });
+        }
+        for (key, value) in extra_meta.as_object().expect("extra meta is an object") {
+            meta[key] = value.clone();
+        }
+        let mut file = Self {
+            path: sessions.join(format!("rollout-2026-12-01T00-{minute:02}-00-{ids}.jsonl")),
+            minute,
+            ordinal: base.map_or(0, |(_, end_ordinal)| end_ordinal),
+            lines: Vec::new(),
+        };
+        file.record("session_meta", meta);
+        file
+    }
+
+    fn timestamp(minute: u32, second: u64) -> String {
+        format!("2026-12-01T00:{minute:02}:{second:02}.000Z")
+    }
+
+    fn record(&mut self, kind: &str, payload: serde_json::Value) {
+        self.lines.push(
+            serde_json::json!({
+                "timestamp": Self::timestamp(self.minute, self.lines.len() as u64),
+                "ordinal": self.ordinal, "type": kind, "payload": payload,
+            })
+            .to_string(),
+        );
+        self.ordinal += 1;
+    }
+
+    /// One turn: the prompt, the reply, and the call's usage. Returns the ordinal the turn
+    /// starts at, which is where an edit of its prompt cuts the file.
+    fn turn(&mut self, prompt: &str, input_tokens: u64) -> u64 {
+        let start = self.ordinal;
+        let turn_id = format!("turn {prompt}");
+        self.record(
+            "event_msg",
+            serde_json::json!({ "type": "task_started", "turn_id": turn_id }),
+        );
+        self.record(
+            "turn_context",
+            serde_json::json!({ "turn_id": turn_id, "model": "gpt-5.4", "effort": "ultra" }),
+        );
+        self.record(
+            "response_item",
+            serde_json::json!({ "type": "message", "role": "user", "content": [{ "type": "input_text", "text": prompt }] }),
+        );
+        self.record(
+            "event_msg",
+            serde_json::json!({ "type": "item_completed", "item": {
+                "type": "UserMessage", "id": format!("item {prompt}"),
+                "content": [{ "type": "text", "text": prompt }],
+            } }),
+        );
+        self.record(
+            "response_item",
+            serde_json::json!({ "type": "message", "role": "assistant", "id": format!("reply {prompt}"),
+                "content": [{ "type": "output_text", "text": format!("reply to {prompt}") }] }),
+        );
+        let usage = serde_json::json!({ "input_tokens": input_tokens, "output_tokens": 1, "total_tokens": input_tokens + 1 });
+        self.record(
+            "event_msg",
+            serde_json::json!({ "type": "token_count", "info": { "last_token_usage": usage, "total_token_usage": usage } }),
+        );
+        start
+    }
+
+    fn write(self) -> PathBuf {
+        fs::write(&self.path, self.lines.join("\n") + "\n").expect("write rollout");
+        self.path
+    }
+}
+
+struct SplitConversations {
+    cache: TemporaryCache,
+    paths: DataPaths,
+}
+
+/// The user sends P1, P2, P3 (old) and P4 (dropped), edits P3, sends P5 (old), edits that too.
+/// A fork then continues from the end of P1, and a side thread hangs off the conversation.
+fn split_conversations() -> SplitConversations {
+    let cache = TemporaryCache::new();
+    let root = cache.directory.join("codex");
+    let sessions = root.join("sessions/2026/12/01");
+    fs::create_dir_all(&sessions).expect("create sessions directory");
+    let none = || serde_json::json!({});
+
+    let git = serde_json::json!({ "git": { "branch": "main" } });
+    let mut original = PaginatedRollout::new(&sessions, 1, THREAD, THREAD, None, git);
+    original.turn("P1", 100);
+    let second_turn = original.turn("P2", 200);
+    let edited_turn = original.turn("P3 old", 300);
+    original.turn("P4 dropped", 400);
+    original.write();
+
+    let base = Some((THREAD, edited_turn));
+    let mut first = PaginatedRollout::new(&sessions, 2, THREAD, FIRST_EDIT, base, none());
+    first.turn("P3 edited", 500);
+    let edited_again = first.turn("P5 old", 600);
+    first.write();
+
+    let base = Some((FIRST_EDIT, edited_again));
+    let mut second = PaginatedRollout::new(&sessions, 3, THREAD, SECOND_EDIT, base, none());
+    second.turn("P5 edited", 700);
+    second.write();
+
+    let forked = |attached: bool| {
+        serde_json::json!({
+            "forked_from_id": THREAD, "forked_from_ordinal_exclusive": second_turn,
+            "attached_thread": attached,
+        })
+    };
+    let base = Some((THREAD, second_turn));
+    let mut fork = PaginatedRollout::new(&sessions, 4, FORK, FORK, base, forked(false));
+    fork.turn("F2", 800);
+    fork.write();
+    let mut side =
+        PaginatedRollout::new(&sessions, 5, SIDE_THREAD, SIDE_THREAD, base, forked(true));
+    side.turn("S1", 900);
+    side.write();
+
+    let mut paths = codex_only_paths();
+    paths.codex = CodexDataPaths {
+        history: root.join("history.jsonl"),
+        sessions: root.join("sessions"),
+        archived_sessions: root.join("archived_sessions"),
+        root,
+    };
+    SplitConversations { cache, paths }
+}
+
+/// The detail the viewer opens for a session: its current file, after the files it continues.
+fn open_detail(
+    index: &indexer::AppIndex,
+    session_id: &str,
+) -> cc_history_viewer_lib::models::ConversationDetail {
+    let key = (Agent::Codex, session_id.to_string());
+    let mut detail = codex_parser::parse_rollout_detail_with_history(
+        index.ancestors_for(Agent::Codex, session_id),
+        Path::new(&index.session_files[&key]),
+        None,
+    )
+    .expect("conversation parses");
+    usage_detail::attach_usage_breakdown(
+        &mut detail,
+        &index.session_calls(Agent::Codex, session_id),
+    );
+    detail
+}
+
+fn user_texts(detail: &cc_history_viewer_lib::models::ConversationDetail) -> Vec<&str> {
+    detail
+        .messages
+        .iter()
+        .filter(|message| message.role == "user")
+        .filter_map(|message| message.blocks[0].text.as_deref())
+        .collect()
+}
+
+fn summary<'a>(
+    index: &'a indexer::AppIndex,
+    session_id: &str,
+) -> &'a cc_history_viewer_lib::models::SessionSummary {
+    index
+        .sessions
+        .iter()
+        .find(|session| session.session_id == session_id)
+        .expect("session is listed")
+}
+
+#[test]
+fn edited_conversation_shows_every_turn_before_the_edit() {
+    let split = split_conversations();
+    let built = indexer::load_or_build(&split.paths, Some(split.cache.path()));
+    let cached = indexer::load_or_build(&split.paths, Some(split.cache.path()));
+    assert!(cached.from_cache, "the second build reads the cache");
+    for index in [&built, &cached] {
+        let detail = open_detail(index, THREAD);
+        assert_eq!(
+            user_texts(&detail),
+            vec!["P1", "P2", "P3 edited", "P5 edited"],
+            "the turns before each edit come from the earlier files; replaced turns stay out"
+        );
+        let ids: Vec<&str> = detail
+            .messages
+            .iter()
+            .map(|message| message.uuid.as_str())
+            .collect();
+        assert_eq!(ids[..3], ["item P1", "reply P1", "item P2"]);
+        assert_eq!(detail.git_branch.as_deref(), Some("main"));
+
+        let listed = summary(index, THREAD);
+        assert_eq!(listed.title, "P1");
+        assert_eq!(listed.message_count, detail.messages.len());
+        assert_eq!(listed.started_at, detail.started_at);
+        assert_eq!(
+            listed.started_at,
+            detail.messages[0].timestamp / 60_000 * 60_000
+        );
+        assert_eq!(listed.git_branch.as_deref(), Some("main"));
+    }
+}
+
+#[test]
+fn edited_conversation_still_counts_replaced_turns_in_prompts_and_usage() {
+    let split = split_conversations();
+    let index = indexer::load_or_build(&split.paths, None);
+    let typed = index
+        .prompts
+        .iter()
+        .filter(|prompt| prompt.session_id.as_deref() == Some(THREAD))
+        .count();
+    assert_eq!(
+        typed, 7,
+        "every prompt the user sent stays in the prompt list"
+    );
+
+    let detail = open_detail(&index, THREAD);
+    let shown: Vec<_> = detail
+        .messages
+        .iter()
+        .filter_map(|message| message.usage.as_ref())
+        .collect();
+    assert_eq!(shown.len(), 4);
+    assert!(
+        shown.iter().all(|usage| usage.attributed),
+        "calls from earlier files keep the key the index gave them"
+    );
+    assert_eq!(
+        index.session_calls(Agent::Codex, THREAD).len(),
+        7,
+        "replaced turns were paid for, so the session's usage includes them"
+    );
+}
+
+#[test]
+fn fork_opens_with_the_history_it_continues_and_a_side_thread_without() {
+    let split = split_conversations();
+    let index = indexer::load_or_build(&split.paths, None);
+
+    let fork = open_detail(&index, FORK);
+    assert_eq!(user_texts(&fork), vec!["P1", "F2"]);
+    let attributed: Vec<bool> = fork
+        .messages
+        .iter()
+        .filter_map(|message| message.usage.as_ref())
+        .map(|usage| usage.attributed)
+        .collect();
+    assert_eq!(
+        attributed,
+        vec![false, true],
+        "the inherited call belongs to the source session"
+    );
+    let listed = summary(&index, FORK);
+    assert_eq!((listed.title.as_str(), listed.message_count), ("P1", 4));
+    assert!(
+        listed.started_at > summary(&index, THREAD).started_at,
+        "a fork starts when it was forked"
+    );
+
+    assert_eq!(user_texts(&open_detail(&index, SIDE_THREAD)), vec!["S1"]);
+    assert_eq!(summary(&index, SIDE_THREAD).title, "S1");
+}
+
+#[test]
+fn conversation_search_covers_the_files_an_edit_left_behind() {
+    let split = split_conversations();
+    let index = indexer::load_or_build(&split.paths, None);
+    let found = |query: &str| {
+        let mut hits: Vec<(String, String)> =
+            content_search::search_index(&index, query, AgentFilter::All, None, None)
+                .hits
+                .into_iter()
+                .map(|hit| (hit.session_id, hit.snippet))
+                .collect();
+        hits.sort();
+        hits
+    };
+    for kept in ["P2", "P3 edited", "P5 edited"] {
+        assert_eq!(
+            found(kept),
+            vec![
+                (THREAD.to_string(), kept.to_string()),
+                (THREAD.to_string(), format!("reply to {kept}")),
+            ]
+        );
+    }
+    for replaced in ["P3 old", "P4 dropped", "P5 old"] {
+        assert_eq!(
+            found(replaced),
+            vec![],
+            "{replaced} is no longer in the conversation"
+        );
+    }
+}
+
+#[test]
+fn conversation_opens_from_what_is_left_when_an_earlier_file_is_gone() {
+    let split = split_conversations();
+    let original = split.paths.codex.sessions.join(format!(
+        "2026/12/01/rollout-2026-12-01T00-01-00-{THREAD}.jsonl"
+    ));
+    fs::remove_file(original).expect("remove the first file");
+    let index = indexer::load_or_build(&split.paths, None);
+    let detail = open_detail(&index, THREAD);
+    assert_eq!(user_texts(&detail), vec!["P3 edited", "P5 edited"]);
+    assert_eq!(summary(&index, THREAD).title, "P3 edited");
 }

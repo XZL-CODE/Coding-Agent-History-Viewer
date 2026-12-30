@@ -374,13 +374,26 @@ pub async fn get_recent_sessions(
     .await
 }
 
-/// 按 (agent, sessionId) 找到对话文件路径
-fn lookup_session_file(index: &AppIndex, agent: Agent, session_id: &str) -> Result<String, String> {
-    index
+/// 一个会话的对话文件：当前文件，以及它接续的更早的文件（仅 Codex，按时间从早到晚）
+struct SessionFiles {
+    current: PathBuf,
+    ancestors: Vec<parser::HistorySegment>,
+}
+
+/// 按 (agent, sessionId) 找到对话文件
+fn lookup_session_files(
+    index: &AppIndex,
+    agent: Agent,
+    session_id: &str,
+) -> Result<SessionFiles, String> {
+    let current = index
         .session_files
         .get(&(agent, session_id.to_string()))
-        .cloned()
-        .ok_or_else(|| format!("Conversation not found: {}:{session_id}", agent.as_str()))
+        .ok_or_else(|| format!("Conversation not found: {}:{session_id}", agent.as_str()))?;
+    Ok(SessionFiles {
+        current: PathBuf::from(current),
+        ancestors: index.ancestors_for(agent, session_id).to_vec(),
+    })
 }
 
 /// 解析会话详情并附上索引中归属该会话的用量。`block_limit` 为 None 时不截断任何内容块。
@@ -393,8 +406,8 @@ async fn load_conversation(
 ) -> Result<ConversationDetail, String> {
     let index = ensure_index(state, app).await?;
     let projects_dir = resolve_data_paths(app)?.claude.projects;
-    let file = lookup_session_file(&index, agent, session_id)?;
-    let mut detail = parse_detail(agent, file, block_limit, projects_dir).await?;
+    let files = lookup_session_files(&index, agent, session_id)?;
+    let mut detail = parse_detail(agent, files, block_limit, projects_dir).await?;
     detail.usage = index
         .session_usage
         .get(&(agent, session_id.to_string()))
@@ -404,18 +417,21 @@ async fn load_conversation(
     Ok(detail)
 }
 
-/// 同步解析一个会话文件；单会话详情、单会话导出与批量导出共用。
+/// 同步解析一个会话；单会话详情、单会话导出与批量导出共用。
 /// Claude 会话随后按本机 projects 目录重新定位持久化的超大工具输出：
 /// 展示路径（有截断上限）只标记可读取；导出路径（不截断）把完整内容内联进正文。
 fn parse_detail_sync(
     agent: Agent,
-    file: &Path,
+    files: &SessionFiles,
     block_limit: parser::BlockLimit,
     projects_dir: &Path,
 ) -> Option<ConversationDetail> {
+    let file = files.current.as_path();
     let mut detail = match agent {
         Agent::Claude => parser::parse_conversation_detail_with_limit(file, block_limit),
-        Agent::Codex => codex_parser::parse_rollout_detail_with_limit(file, block_limit),
+        Agent::Codex => {
+            codex_parser::parse_rollout_detail_with_history(&files.ancestors, file, block_limit)
+        }
         Agent::Antigravity => antigravity_parser::parse_detail_with_limit(file, block_limit),
         Agent::Grok => grok_parser::parse_detail_with_limit(file, block_limit),
         Agent::DeepSeek => deepseek_parser::parse_detail_with_limit(file, block_limit),
@@ -465,15 +481,15 @@ fn resolve_persisted_outputs(
     }
 }
 
-/// 在阻塞线程池中解析单个会话文件的完整内容
+/// 在阻塞线程池中解析单个会话的完整内容
 async fn parse_detail(
     agent: Agent,
-    file: String,
+    files: SessionFiles,
     block_limit: parser::BlockLimit,
     projects_dir: PathBuf,
 ) -> Result<ConversationDetail, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        parse_detail_sync(agent, Path::new(&file), block_limit, &projects_dir)
+        parse_detail_sync(agent, &files, block_limit, &projects_dir)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -831,16 +847,16 @@ pub async fn export_sessions(
     let index = ensure_index(&state, &app).await?;
 
     // 先解析出全部文件路径和列表标题：选择集过期时在写任何东西之前就失败。
-    let mut jobs: Vec<(SessionRef, String, String)> = Vec::with_capacity(sessions.len());
+    let mut jobs: Vec<(SessionRef, SessionFiles, String)> = Vec::with_capacity(sessions.len());
     for session in sessions {
-        let file = lookup_session_file(&index, session.agent, &session.session_id)?;
+        let files = lookup_session_files(&index, session.agent, &session.session_id)?;
         let title = index
             .sessions
             .iter()
             .find(|s| s.agent == session.agent && s.session_id == session.session_id)
             .map(|s| s.title.clone())
             .unwrap_or_default();
-        jobs.push((session, file, title));
+        jobs.push((session, files, title));
     }
     let total = jobs.len();
     let projects_dir = resolve_data_paths(&app)?.claude.projects;
@@ -851,8 +867,8 @@ pub async fn export_sessions(
         let done = AtomicUsize::new(0);
         let parsed: Vec<Result<export::SessionExportItem, String>> = jobs
             .par_iter()
-            .map(|(session, file, title)| {
-                let detail = parse_detail_sync(session.agent, Path::new(file), None, &projects_dir);
+            .map(|(session, files, title)| {
+                let detail = parse_detail_sync(session.agent, files, None, &projects_dir);
                 let finished = done.fetch_add(1, Ordering::Relaxed) + 1;
                 reporter.emit(
                     ExportProgress {
