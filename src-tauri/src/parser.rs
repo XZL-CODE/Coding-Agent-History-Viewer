@@ -90,6 +90,38 @@ pub struct SubagentInfo {
     pub agent_path: Option<String>,
 }
 
+/// How a Codex paginated rollout fits into its conversation. Codex numbers every record of a
+/// conversation, and editing an earlier message (or forking) starts a new file that holds only
+/// the records after that point and names the file with the earlier ones.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaginatedRollout {
+    /// The file's own id; later files refer to it by this id.
+    pub rollout_id: String,
+    /// The file holding the earlier records. `None` when the file starts the conversation.
+    #[serde(default)]
+    pub base: Option<HistoryBase>,
+    /// Ordinals of the messages counted by `message_count`, so a file that continues this one
+    /// counts only the messages before its cut.
+    #[serde(default)]
+    pub message_ordinals: Vec<u64>,
+    #[serde(default)]
+    pub first_prompt_ordinal: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryBase {
+    pub rollout_id: String,
+    /// First ordinal of that file which is no longer part of the conversation.
+    pub end_ordinal: u64,
+}
+
+/// An earlier file of a conversation, read up to (not including) `end_ordinal`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistorySegment {
+    pub path: PathBuf,
+    pub end_ordinal: u64,
+}
+
 /// 单个对话文件的解析结果（参与文件级缓存序列化）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConvFileResult {
@@ -122,6 +154,9 @@ pub struct ConvFileResult {
     /// definitions) the session recorded, a sample for sessions that recorded none.
     #[serde(default)]
     pub overhead_sample: Option<u64>,
+    /// Codex paginated rollouts only.
+    #[serde(default)]
+    pub paginated: Option<PaginatedRollout>,
     pub started_at: i64,
     pub ended_at: i64,
     pub message_count: usize,
@@ -567,6 +602,7 @@ pub fn parse_conversation_file(path: &Path) -> Option<ConvFileResult> {
         project_hash: None,
         child_session_ids: Vec::new(),
         overhead_sample: None,
+        paginated: None,
         started_at,
         ended_at,
         message_count,

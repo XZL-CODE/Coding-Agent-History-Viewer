@@ -1,11 +1,9 @@
-## v0.24.0 更新内容 / What's new
+## v0.24.1 更新内容 / What's new
 
-- **会话在标签页里打开，可以同时开着多个**：标签栏最左边是固定的「浏览」，首页、文件夹、搜索、Token 用量、导出与外部会话列表都在里面，用法和原来一样；从会话列表、Prompt 卡片或搜索结果点开会话就多一个标签，已经开着的直接切过去，从搜索结果点开时跳到命中的消息并填好查找词。外部会话也开在标签里。只有「浏览」时不显示标签栏。
-- **每个标签记住读到哪里**：阅读位置、查找词和工具块的展开状态各自保留，切回来接着看。最近看过的 5 个会话标签切换是瞬间的，更早的切回来时重新显示并回到原来的位置。关掉应用再打开时恢复上次开着的标签。
-- **标签的操作**：点 × 或鼠标中键关闭，右键可「关闭其他」「关闭右侧」；⌘/Ctrl+1–9 切换标签（1 是「浏览」），Ctrl+Tab 切到下一个，⌘/Ctrl+W 关闭当前会话标签。会话页的「返回」改为切回「浏览」，标签保留。
-- **macOS 的 ⌘W 改为关闭标签**：原来 ⌘W 会关掉整个窗口；现在 ⌘W 关当前会话标签，只剩「浏览」时才关窗口，⇧⌘W 直接关窗口。
+- **修复 Codex 会话缺少前面的内容**：在 Codex 里编辑（回退）先前的消息后，Codex 会把后面的对话写进一个新文件，应用原来只打开这个新文件，编辑点之前的对话在会话里全部看不到。现在会把各个文件接起来，会话内容、导出和全文搜索都与 Codex 当前显示的对话一致，标题、开始时间和消息数也按整段对话计算。被编辑替换掉的轮次不在会话里显示，但仍保留在 Prompt 列表，用量也仍计入该会话。
+- **分叉出来的 Codex 会话带上分叉之前的历史**：原来只显示分叉之后的内容，现在从来源会话的开头显示起；继承来的调用仍归来源会话，不重复计入用量。
+- 升级后首次启动会重建一次索引。
 
-- **Sessions open in tabs, several at once**: the tab strip starts with a fixed "Browse" tab that holds home, folders, search, token usage, export and the external session list, working as before. Opening a session from a session list, a prompt card or a search result adds a tab, or switches to it if it is already open; a search result jumps to the matching message with the find box filled. External sessions open in tabs too. The tab strip stays hidden while only Browse is open.
-- **Each tab remembers where you were**: reading position, find query and expanded tool blocks are kept per tab. The five most recently viewed session tabs switch instantly; older ones redraw and return to the same place. Tabs come back the next time you start the app.
-- **Working with tabs**: close a tab with × or a middle click, or right-click for "Close other tabs" and "Close tabs to the right". ⌘/Ctrl+1–9 switches tabs (1 is Browse), Ctrl+Tab goes to the next tab, and ⌘/Ctrl+W closes the current session tab. "Back" on a session page now switches to Browse and keeps the tab open.
-- **⌘W closes a tab on macOS**: ⌘W used to close the whole window. It now closes the current session tab and only closes the window when Browse is the last tab left; ⇧⌘W closes the window directly.
+- **Codex sessions no longer lose their earlier part**: after you edit (rewind to) an earlier message, Codex writes the rest of the conversation to a new file. The app opened only that new file, so everything before the edit was missing from the session. It now joins the files, so the session view, exports and conversation search match the conversation Codex currently shows, and the title, start time and message count cover all of it. Turns replaced by an edit are not shown in the session, but they stay in the prompt list and their usage still counts toward the session.
+- **Forked Codex sessions include the history before the fork**: they used to show only what came after the fork and now start from the beginning of the source session. Inherited calls still belong to the source session and are not counted twice.
+- The index is rebuilt once on the first launch after updating.

@@ -644,6 +644,7 @@ fn parse(path: &Path, detail: Option<BlockLimit>) -> Option<(ConvFileResult, Vec
         project_hash: if project.is_none() { hash } else { None },
         child_session_ids: Vec::new(),
         overhead_sample: None,
+        paginated: None,
         project,
         git_branch: None,
         version: None,

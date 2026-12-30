@@ -532,6 +532,7 @@ fn parse(path: &Path, detail: Option<BlockLimit>) -> Option<(ConvFileResult, Vec
         project_hash: None,
         child_session_ids: Vec::new(),
         overhead_sample: None,
+        paginated: None,
         started_at,
         ended_at,
         message_count,

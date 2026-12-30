@@ -5,7 +5,7 @@
 
 use crate::indexer::{self, AppIndex};
 use crate::models::{Agent, AgentFilter, ChatMessage, ConversationHit, ConversationSearchResponse};
-use crate::parser;
+use crate::parser::{self, HistorySegment};
 use crate::{
     antigravity_parser, codex_parser, deepseek_parser, freehand_parser, gemini_parser, grok_parser,
 };
@@ -29,6 +29,8 @@ pub struct SearchTarget {
     pub title: String,
     pub started_at: i64,
     pub path: PathBuf,
+    /// Earlier files the session's file continues, oldest first (Codex).
+    pub ancestors: Vec<HistorySegment>,
 }
 
 struct Candidate {
@@ -87,6 +89,9 @@ pub fn search_index(
                 title: session.title.clone(),
                 started_at: session.started_at,
                 path: PathBuf::from(path),
+                ancestors: index
+                    .ancestors_for(session.agent, &session.session_id)
+                    .to_vec(),
             })
         })
         .collect();
@@ -172,7 +177,11 @@ fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, boo
     }
     // Codex writes some assistant messages twice (event + response item); keep the first copy.
     let mut seen: HashSet<u64> = HashSet::new();
-    let mut scan_line = |line: &str| {
+    // `end_ordinal` is where the conversation leaves an earlier file for the next one.
+    let mut scan_line = |line: &str, end_ordinal: Option<u64>| {
+        if hits.len() >= PER_SESSION_LIMIT {
+            return false;
+        }
         if line.is_empty()
             || !query
                 .prefilter
@@ -185,6 +194,11 @@ fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, boo
             Ok(value) => value,
             Err(_) => return true,
         };
+        if end_ordinal.is_some_and(|end| {
+            codex_parser::record_ordinal(&value).is_some_and(|ordinal| ordinal >= end)
+        }) {
+            return false;
+        }
         let candidates = match target.agent {
             Agent::Claude => claude_candidates(&value),
             Agent::Codex => codex_candidates(&value),
@@ -208,10 +222,15 @@ fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, boo
     if target.path.extension().is_some_and(|ext| ext == "json") {
         // An older Gemini CLI session is one pretty-printed JSON document, not JSONL.
         if let Ok(text) = std::fs::read_to_string(&target.path) {
-            scan_line(&text);
+            scan_line(&text, None);
         }
     } else {
-        let _ = parser::for_each_jsonl_line_while(&target.path, |_, line| scan_line(line));
+        for ancestor in &target.ancestors {
+            let _ = parser::for_each_jsonl_line_while(&ancestor.path, |_, line| {
+                scan_line(line, Some(ancestor.end_ordinal))
+            });
+        }
+        let _ = parser::for_each_jsonl_line_while(&target.path, |_, line| scan_line(line, None));
     }
     (hits, capped)
 }
@@ -754,6 +773,7 @@ mod tests {
             title: "synthetic title".to_string(),
             started_at: 0,
             path: fixture(relative),
+            ancestors: Vec::new(),
         }
     }
 

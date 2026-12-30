@@ -1991,6 +1991,7 @@ fn build(session: Session, detail: Option<BlockLimit>) -> (ConvFileResult, Vec<C
         project_hash: None,
         child_session_ids: session.child_session_ids.clone(),
         overhead_sample: overhead_sample.filter(|sample| *sample > 0),
+        paginated: None,
         started_at,
         ended_at,
         message_count,

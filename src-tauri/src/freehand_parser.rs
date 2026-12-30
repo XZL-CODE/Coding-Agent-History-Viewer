@@ -919,6 +919,7 @@ fn parse(directory: &Path, depth: Depth) -> Option<(ConvFileResult, Vec<ChatMess
         project_hash: None,
         child_session_ids: Vec::new(),
         overhead_sample: None,
+        paginated: None,
         started_at,
         ended_at,
         message_count: rows.len(),

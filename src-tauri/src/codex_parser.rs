@@ -5,8 +5,9 @@ use crate::models::{
     SessionUsage, SpawnCall, UsageBreakdown,
 };
 use crate::parser::{
-    clip_to, effort_value, for_each_jsonl_line, stable_hash, BlockLimit, ConvFileResult, RawPrompt,
-    SubagentInfo, UsageEntry, DISPLAY_BLOCK_LIMIT,
+    clip_to, effort_value, for_each_jsonl_line, for_each_jsonl_line_while, stable_hash, BlockLimit,
+    ConvFileResult, HistoryBase, HistorySegment, PaginatedRollout, RawPrompt, SubagentInfo,
+    UsageEntry, DISPLAY_BLOCK_LIMIT,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -35,12 +36,15 @@ struct SessionMeta {
     cli_version: Option<String>,
     source: Option<String>,
     is_subagent: bool,
+    /// The file continues another one from this point; see [`PaginatedRollout`].
+    history_base: Option<HistoryBase>,
     timestamp: Option<i64>,
 }
 
 #[derive(Debug)]
 struct PendingPrompt {
     line_no: usize,
+    ordinal: Option<u64>,
     prompt: RawPrompt,
 }
 
@@ -55,6 +59,10 @@ struct RolloutAccumulator {
     /// Per-block clip for detail messages; `None` keeps blocks whole (export).
     block_limit: BlockLimit,
     file_stem: String,
+    /// Stop at this ordinal: the rest of the file was replaced by the file that continues it.
+    end_ordinal: Option<u64>,
+    /// `ordinal` of the record in progress. Only paginated rollouts number their records.
+    current_ordinal: Option<u64>,
     meta: Vec<SessionMeta>,
     matching_meta: Option<SessionMeta>,
     fallback_project: Option<String>,
@@ -73,9 +81,10 @@ struct RolloutAccumulator {
     /// Detail only: each `token_count` with the line it appeared on, to land on the assistant
     /// message that precedes it.
     pending_usages: Vec<(usize, MessageUsage)>,
-    response_assistant_count: usize,
+    /// One entry per assistant message, holding its record's ordinal.
+    response_assistant_ordinals: Vec<Option<u64>>,
     response_assistant_texts: HashSet<u64>,
-    event_assistant_texts: Vec<u64>,
+    event_assistant_texts: Vec<(u64, Option<u64>)>,
     messages: Vec<PendingMessage>,
     event_user_messages: Vec<PendingMessage>,
     legacy_user_messages: Vec<PendingMessage>,
@@ -86,12 +95,19 @@ struct RolloutAccumulator {
 }
 
 impl RolloutAccumulator {
-    fn new(path: &Path, collect_detail: bool, block_limit: BlockLimit) -> Option<Self> {
+    fn new(
+        path: &Path,
+        collect_detail: bool,
+        block_limit: BlockLimit,
+        end_ordinal: Option<u64>,
+    ) -> Option<Self> {
         let file_stem = path.file_stem()?.to_string_lossy().to_string();
         Some(Self {
             collect_detail,
             block_limit,
             file_stem,
+            end_ordinal,
+            current_ordinal: None,
             meta: Vec::new(),
             matching_meta: None,
             fallback_project: None,
@@ -107,7 +123,7 @@ impl RolloutAccumulator {
             usage_entries: Vec::new(),
             seen_usage: HashSet::new(),
             pending_usages: Vec::new(),
-            response_assistant_count: 0,
+            response_assistant_ordinals: Vec::new(),
             response_assistant_texts: HashSet::new(),
             event_assistant_texts: Vec::new(),
             messages: Vec::new(),
@@ -119,14 +135,27 @@ impl RolloutAccumulator {
         })
     }
 
-    fn process_line(&mut self, line_no: usize, line: &str) {
+    /// Returns `false` once the record reaches `end_ordinal`, which ends the file.
+    fn process_line(&mut self, line_no: usize, line: &str) -> bool {
         if line.is_empty() {
-            return;
+            return true;
         }
         let record: Value = match serde_json::from_str(line) {
             Ok(value) => value,
-            Err(_) => return,
+            Err(_) => return true,
         };
+        if self
+            .end_ordinal
+            .is_some_and(|end| record_ordinal(&record).is_some_and(|ordinal| ordinal >= end))
+        {
+            return false;
+        }
+        self.current_ordinal = record_ordinal(&record);
+        self.process_record(line_no, &record);
+        true
+    }
+
+    fn process_record(&mut self, line_no: usize, record: &Value) {
         let record_type = record.get("type").and_then(Value::as_str).unwrap_or("");
         let raw_timestamp = record.get("timestamp");
         let timestamp = timestamp_ms(raw_timestamp);
@@ -203,10 +232,12 @@ impl RolloutAccumulator {
             cli_version: nonempty_string(payload.get("cli_version")),
             source,
             is_subagent,
+            history_base: visible_history_base(payload),
             timestamp: timestamp_ms(payload.get("timestamp")).or(top_timestamp),
         };
 
-        let matches_file = !id.is_empty() && self.file_stem.ends_with(&id);
+        let (thread_stem, _) = split_rollout_stem(&self.file_stem);
+        let matches_file = !id.is_empty() && thread_stem.ends_with(&id);
         if matches_file {
             self.matching_meta = Some(meta.clone());
             self.current_cwd = cwd.clone();
@@ -296,6 +327,7 @@ impl RolloutAccumulator {
         let ts = timestamp.unwrap_or(0);
         self.event_prompts.push(PendingPrompt {
             line_no,
+            ordinal: self.current_ordinal,
             prompt: raw_prompt(text.clone(), self.current_cwd.clone(), ts),
         });
         if self.collect_detail {
@@ -321,7 +353,8 @@ impl RolloutAccumulator {
             None => return,
         };
         let text_hash = text_fingerprint(&text);
-        self.event_assistant_texts.push(text_hash);
+        self.event_assistant_texts
+            .push((text_hash, self.current_ordinal));
         if self.collect_detail {
             self.event_assistant_messages.push((
                 text_hash,
@@ -501,6 +534,7 @@ impl RolloutAccumulator {
                 let ts = timestamp.unwrap_or(0);
                 self.legacy_prompts.push(PendingPrompt {
                     line_no,
+                    ordinal: self.current_ordinal,
                     prompt: raw_prompt(text.clone(), self.current_cwd.clone(), ts),
                 });
                 if self.collect_detail {
@@ -521,7 +555,7 @@ impl RolloutAccumulator {
                 if raw_assistant_text.is_empty() {
                     return;
                 }
-                self.response_assistant_count += 1;
+                self.response_assistant_ordinals.push(self.current_ordinal);
                 self.response_assistant_texts
                     .insert(text_fingerprint(&raw_assistant_text));
                 if self.collect_detail {
@@ -553,7 +587,7 @@ impl RolloutAccumulator {
             None => return,
         };
         let text_hash = text_fingerprint(&text);
-        self.response_assistant_count += 1;
+        self.response_assistant_ordinals.push(self.current_ordinal);
         self.response_assistant_texts.insert(text_hash);
         if self.collect_detail {
             self.messages.push(PendingMessage {
@@ -765,20 +799,35 @@ impl RolloutAccumulator {
             .first()
             .map(|pending| pending.prompt.text.clone())
             .unwrap_or_default();
+        let first_prompt_ordinal = selected_prompts.first().and_then(|pending| pending.ordinal);
+        let mut message_ordinals: Vec<Option<u64>> = selected_prompts
+            .iter()
+            .map(|pending| pending.ordinal)
+            .collect();
         let user_prompts: Vec<RawPrompt> = selected_prompts
             .into_iter()
             .map(|pending| pending.prompt)
             .collect();
 
-        let event_assistant_count = self
-            .event_assistant_texts
-            .iter()
-            .filter(|hash| !self.response_assistant_texts.contains(hash))
-            .count();
-        let message_count = user_prompts
-            .len()
-            .saturating_add(self.response_assistant_count)
-            .saturating_add(event_assistant_count);
+        message_ordinals.append(&mut self.response_assistant_ordinals);
+        message_ordinals.extend(
+            self.event_assistant_texts
+                .iter()
+                .filter(|(hash, _)| !self.response_assistant_texts.contains(hash))
+                .map(|(_, ordinal)| *ordinal),
+        );
+        let message_count = message_ordinals.len();
+        let message_ordinals: Vec<u64> = message_ordinals.into_iter().flatten().collect();
+        let (_, replacement_id) = split_rollout_stem(&self.file_stem);
+        let paginated =
+            (primary.history_base.is_some() || !message_ordinals.is_empty()).then(|| {
+                PaginatedRollout {
+                    rollout_id: replacement_id.unwrap_or(&primary.thread_id).to_string(),
+                    base: primary.history_base.clone(),
+                    message_ordinals,
+                    first_prompt_ordinal,
+                }
+            });
 
         let mut detail_messages = Vec::new();
         if self.collect_detail {
@@ -835,6 +884,7 @@ impl RolloutAccumulator {
             project_hash: None,
             child_session_ids: Vec::new(),
             overhead_sample: None,
+            paginated,
             started_at,
             ended_at,
             message_count,
@@ -888,8 +938,8 @@ pub fn parse_history(path: &Path) -> Vec<RawPrompt> {
 
 /// Parse one Codex rollout into the file-level cache/index representation.
 pub fn parse_rollout_file(path: &Path) -> Option<ConvFileResult> {
-    let mut accumulator = RolloutAccumulator::new(path, false, DISPLAY_BLOCK_LIMIT)?;
-    for_each_jsonl_line(path, |line_no, line| {
+    let mut accumulator = RolloutAccumulator::new(path, false, DISPLAY_BLOCK_LIMIT, None)?;
+    for_each_jsonl_line_while(path, |line_no, line| {
         accumulator.process_line(line_no, line)
     })
     .ok()?;
@@ -907,8 +957,62 @@ pub fn parse_rollout_detail_with_limit(
     path: &Path,
     block_limit: BlockLimit,
 ) -> Option<ConversationDetail> {
-    let mut accumulator = RolloutAccumulator::new(path, true, block_limit)?;
-    for_each_jsonl_line(path, |line_no, line| {
+    parse_rollout_part(path, block_limit, None)
+}
+
+/// Parse a conversation Codex split over several rollouts: `ancestors` (oldest first) each up to
+/// its cut, then the current file. Every file is parsed on its own, so a call keeps the same
+/// `call_key` the index gave it. An ancestor that can no longer be read is left out.
+pub fn parse_rollout_detail_with_history(
+    ancestors: &[HistorySegment],
+    path: &Path,
+    block_limit: BlockLimit,
+) -> Option<ConversationDetail> {
+    let mut current = parse_rollout_part(path, block_limit, None)?;
+    let mut messages = Vec::new();
+    let mut models: Vec<String> = Vec::new();
+    let mut spawn_calls = Vec::new();
+    for ancestor in ancestors {
+        let Some(earlier) =
+            parse_rollout_part(&ancestor.path, block_limit, Some(ancestor.end_ordinal))
+        else {
+            continue;
+        };
+        messages.extend(earlier.messages);
+        spawn_calls.extend(earlier.spawn_calls);
+        for model in earlier.models {
+            if !models.contains(&model) {
+                models.push(model);
+            }
+        }
+        // An edit keeps the session id, so the session still starts where the first file does. A
+        // fork is a session of its own that starts when it was forked.
+        if earlier.session_id == current.session_id {
+            current.started_at = current.started_at.min(earlier.started_at);
+            // The files Codex starts for an edit do not repeat the git branch.
+            current.git_branch = current.git_branch.or(earlier.git_branch);
+        }
+    }
+    for model in std::mem::take(&mut current.models) {
+        if !models.contains(&model) {
+            models.push(model);
+        }
+    }
+    messages.append(&mut current.messages);
+    spawn_calls.append(&mut current.spawn_calls);
+    current.messages = messages;
+    current.models = models;
+    current.spawn_calls = spawn_calls;
+    Some(current)
+}
+
+fn parse_rollout_part(
+    path: &Path,
+    block_limit: BlockLimit,
+    end_ordinal: Option<u64>,
+) -> Option<ConversationDetail> {
+    let mut accumulator = RolloutAccumulator::new(path, true, block_limit, end_ordinal)?;
+    for_each_jsonl_line_while(path, |line_no, line| {
         accumulator.process_line(line_no, line)
     })
     .ok()?;
@@ -1360,7 +1464,51 @@ fn value_is_nonempty_array(value: Option<&Value>) -> bool {
         .is_some_and(|items| !items.is_empty())
 }
 
+/// Position of a record in its conversation, counted across all the conversation's files.
+pub(crate) fn record_ordinal(record: &Value) -> Option<u64> {
+    record.get("ordinal").and_then(Value::as_u64)
+}
+
+/// The file a rollout continues, from its `session_meta`. The position names its file in a field
+/// called `thread_id`, but the value is a rollout id: a thread keeps its id across edits while
+/// each edit's file gets a new one.
+///
+/// A side thread attached to a conversation shows only its own turns, so the history it inherits
+/// from there does not count. Editing inside the side thread leaves a later position, which does.
+fn visible_history_base(payload: &Value) -> Option<HistoryBase> {
+    let base = payload.get("history_base")?;
+    let rollout_id = nonempty_string(base.get("thread_id"))?;
+    let end_ordinal = base.get("end_ordinal_exclusive").and_then(Value::as_u64)?;
+    if payload.get("attached_thread").and_then(Value::as_bool) == Some(true) {
+        let forked_at = payload
+            .get("forked_from_ordinal_exclusive")
+            .and_then(Value::as_u64);
+        if forked_at.map_or(true, |forked_at| end_ordinal <= forked_at) {
+            return None;
+        }
+    }
+    Some(HistoryBase {
+        rollout_id,
+        end_ordinal,
+    })
+}
+
+/// Rollouts are named `rollout-<time>-<thread id>`. The files Codex starts when a message is
+/// edited keep the thread id and append their own: `rollout-<time>-<thread id>_<rollout id>`.
+fn split_rollout_stem(stem: &str) -> (&str, Option<&str>) {
+    const UUID_LEN: usize = 36;
+    match stem.rsplit_once('_') {
+        Some((thread_stem, rollout_id))
+            if rollout_id.len() == UUID_LEN && rollout_id.matches('-').count() == 4 =>
+        {
+            (thread_stem, Some(rollout_id))
+        }
+        _ => (stem, None),
+    }
+}
+
 fn session_id_from_stem(stem: &str) -> String {
+    let (stem, _) = split_rollout_stem(stem);
     let suffix = stem.rsplit('-').collect::<Vec<_>>();
     if suffix.len() >= 5 {
         let candidate = suffix[..5]
