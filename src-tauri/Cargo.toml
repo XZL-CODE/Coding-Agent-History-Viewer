@@ -1,6 +1,6 @@
 [package]
 name = "cc-history-viewer"
-version = "0.24.1"
+version = "0.24.2"
 description = "Search local coding agent sessions, review tool calls, compare token usage and export Markdown"
 authors = ["xzl"]
 edition = "2021"
