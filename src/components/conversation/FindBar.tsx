@@ -8,6 +8,7 @@ export function FindBar({
   onQueryChange,
   current,
   total,
+  counting,
   onPrev,
   onNext,
   onClose,
@@ -17,6 +18,8 @@ export function FindBar({
   onQueryChange: (value: string) => void;
   current: number;
   total: number;
+  /** 还在数，总数会继续变大 */
+  counting: boolean;
   onPrev: () => void;
   onNext: () => void;
   onClose: () => void;
@@ -57,7 +60,9 @@ export function FindBar({
         {query.trim()
           ? total > 0
             ? t("findCount", { current: current + 1, total })
-            : t("findNoHits")
+            : counting
+              ? ""
+              : t("findNoHits")
           : ""}
       </span>
       <Button

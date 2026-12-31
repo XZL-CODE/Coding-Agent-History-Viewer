@@ -328,16 +328,24 @@ fn transcript_side(bytes: &[u8]) -> SessionSide {
     side
 }
 
-/// 第一条真实用户 Prompt（与索引的判定一致：排除 sidechain 与纯 tool_result）。
+/// 第一条真实用户 Prompt（与索引的判定一致：排除 sidechain、纯 tool_result 与 Claude Code
+/// 自己写入的内容）。
 fn first_user_prompt(bytes: &[u8]) -> String {
     for line in lines(bytes) {
         if !line.contains("\"user\"") {
             continue;
         }
-        let Ok(parsed) = serde_json::from_str::<TitleLine>(line) else {
+        let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
-        if parsed.kind.as_deref() != Some("user") || parsed.is_sidechain.unwrap_or(false) {
+        let by_person = parser::record_by_person(&record);
+        let Ok(parsed) = serde_json::from_value::<TitleLine>(record) else {
+            continue;
+        };
+        if parsed.kind.as_deref() != Some("user")
+            || parsed.is_sidechain.unwrap_or(false)
+            || !by_person
+        {
             continue;
         }
         let Some(message) = parsed.message else {

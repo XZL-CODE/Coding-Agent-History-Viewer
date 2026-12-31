@@ -159,7 +159,7 @@ pub struct ConversationHit {
     /// Equals `ChatMessage.uuid` in the detail view when that message survived detail merging.
     pub message_uuid: String,
     pub timestamp: i64,
-    /// user | assistant
+    /// user | assistant | system (written by Claude Code itself)
     pub role: String,
     /// text | thinking | tool_use
     pub kind: String,
@@ -280,7 +280,8 @@ pub struct SpawnCall {
 pub struct ChatMessage {
     pub agent: Agent,
     pub uuid: String,
-    /// user | assistant | system
+    /// user | assistant | system. Claude: `system` is a local slash command or something Claude
+    /// Code wrote itself, and a tool result stays `user`, the role the API gives it.
     pub role: String,
     pub timestamp: i64,
     pub is_sidechain: bool,

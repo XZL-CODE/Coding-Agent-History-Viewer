@@ -16,7 +16,7 @@ import { api, errMessage } from "@/lib/api";
 import { useT } from "@/i18n";
 import { cn, formatBytes, pathBasename } from "@/lib/utils";
 import { clipChars, plainSummary } from "@/lib/plainText";
-import { Collapsible } from "./Collapsible";
+import { Collapsible, useBlockState } from "./Collapsible";
 import { DiffView } from "./DiffView";
 import { fencedCode, Markdown } from "./Markdown";
 import { MarkText } from "./MarkText";
@@ -157,12 +157,12 @@ function KeyValue({ rows }: { rows: [string, ReactNode][] }) {
 
 function RawJson({ value }: { value: unknown }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useBlockState("rawJson", false);
   return (
     <div className="border-t border-border/60 px-3 py-1.5">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         className="text-[11px] text-muted hover:text-foreground"
       >
         {open ? t("hideRawJson") : t("showRawJson")}
@@ -228,9 +228,11 @@ function proseHint(text: string, max = 120): string {
 interface ToolView {
   hint: string;
   body: ReactNode;
+  /** 正文里参与查找高亮的部分（ProseText 的内容）；其余正文不高亮 */
+  prose?: string | null;
 }
 
-function describeTool(
+export function describeTool(
   name: string,
   raw: unknown,
   t: ReturnType<typeof useT>,
@@ -373,6 +375,7 @@ function describeTool(
           {prompt && <ProseText text={prompt} {...prose} />}
         </>
       ),
+      prose: prompt,
     };
   }
 
@@ -381,6 +384,7 @@ function describeTool(
     return {
       hint: proseHint(plan),
       body: <ProseText text={plan} {...prose} />,
+      prose: plan,
     };
   }
 
@@ -613,6 +617,21 @@ function contentArrayText(text: string, imageLabel: string): string | null {
   return parts.join("\n");
 }
 
+/** 工具结果显示的文字、折叠时的预览，以及是否按 Markdown 渲染 */
+export function toolResultView(
+  block: ContentBlock,
+  imageLabel: string,
+  markdown: boolean
+): { shown: string; preview: string; prose: boolean } {
+  const raw = block.text ?? "";
+  const shown = contentArrayText(raw, imageLabel) ?? raw;
+  const prose = markdown && PROSE_RESULT_TOOLS.test(block.toolName ?? "");
+  return { shown, prose, preview: prose ? proseHint(shown, 90) : firstLine(shown, 90) };
+}
+
+/** 读取到的完整持久化输出（PersistedOutputText | null）在 useBlockState 里的名字 */
+export const FULL_OUTPUT_STATE = "fullOutput";
+
 export function ToolResultBlock({
   block,
   markdown,
@@ -624,15 +643,13 @@ export function ToolResultBlock({
   regex: RegExp | null;
 }) {
   const t = useT();
-  const [full, setFull] = useState<PersistedOutputText | null>(null);
+  const [full, setFull] = useBlockState<PersistedOutputText | null>(FULL_OUTPUT_STATE, null);
   const imageLabel = t("imageFallback");
-  const shown = useMemo(() => {
-    const raw = block.text ?? "";
-    return contentArrayText(raw, imageLabel) ?? raw;
-  }, [block.text, imageLabel]);
+  const { shown, preview, prose } = useMemo(
+    () => toolResultView(block, imageLabel, markdown),
+    [block, imageLabel, markdown]
+  );
   const text = full ? full.text : shown;
-  const prose = markdown && PROSE_RESULT_TOOLS.test(block.toolName ?? "");
-  const preview = prose ? proseHint(shown, 90) : firstLine(shown, 90);
   return (
     <Collapsible
       summary={

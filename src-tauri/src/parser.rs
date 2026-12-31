@@ -325,7 +325,29 @@ struct ConvLine {
     per_turn_effort: Option<serde_json::Value>,
     /// tool_result 行：工具返回的结构化结果（Agent 的 `agentId`、Workflow 的 `runId` 等）
     tool_use_result: Option<serde_json::Value>,
+    /// 以下四个字段标明 user 行是不是 Claude Code 自己写入的，见 [`written_by_person`]
+    is_meta: Option<serde_json::Value>,
+    is_compact_summary: Option<serde_json::Value>,
+    limit_continue: Option<serde_json::Value>,
+    origin: Option<serde_json::Value>,
     message: Option<ConvMessage>,
+}
+
+impl ConvLine {
+    /// Whether a person wrote this `user` record; see [`written_by_person`].
+    fn by_person(&self) -> bool {
+        let is_true = |value: &Option<serde_json::Value>| {
+            value.as_ref().and_then(serde_json::Value::as_bool) == Some(true)
+        };
+        written_by_person(
+            is_true(&self.is_meta) || is_true(&self.is_compact_summary),
+            is_true(&self.limit_continue),
+            self.origin.as_ref(),
+            self.message
+                .as_ref()
+                .and_then(|message| message.content.as_ref()),
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -368,6 +390,113 @@ pub(crate) fn iso_to_ms(s: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(s)
         .ok()
         .map(|dt| dt.timestamp_millis())
+}
+
+/// How the text of a `user` record starts when Claude Code wrote it: command output, background
+/// task notices and interruption notes. Older versions mark these by their text alone.
+const GENERATED_TEXT_PREFIXES: [&str; 6] = [
+    "<local-command-stdout>",
+    "<local-command-stderr>",
+    "<bash-stdout>",
+    "<bash-stderr>",
+    "<task-notification>",
+    "[Request interrupted by user",
+];
+
+/// Whether a person wrote a `user` record. Claude Code stores its own notes under the same type:
+/// `isMeta` (skill text, image sizes, reminders), `isCompactSummary` (the summary that replaces a
+/// full context), an `origin.kind` other than `human` (task notifications, messages from
+/// sub-agents) and `limitContinue` (the automatic "continue" once a usage limit resets).
+/// Records without any mark count as a person's, as in versions that predate the marks.
+fn written_by_person(
+    generated: bool,
+    limit_continue: bool,
+    origin: Option<&serde_json::Value>,
+    content: Option<&serde_json::Value>,
+) -> bool {
+    let other_origin = origin
+        .and_then(|origin| origin.get("kind"))
+        .and_then(|kind| kind.as_str())
+        .is_some_and(|kind| kind != "human");
+    !(generated || limit_continue || other_origin || content.is_some_and(is_generated_text))
+}
+
+/// Every text in the content starts like something Claude Code wrote.
+fn is_generated_text(content: &serde_json::Value) -> bool {
+    let generated = |text: &str| {
+        let text = text.trim_start();
+        GENERATED_TEXT_PREFIXES
+            .iter()
+            .any(|prefix| text.starts_with(prefix))
+    };
+    match content {
+        serde_json::Value::String(text) => generated(text),
+        serde_json::Value::Array(blocks) => {
+            let mut texts = blocks
+                .iter()
+                .filter_map(|block| block.get("text").and_then(|text| text.as_str()))
+                .peekable();
+            texts.peek().is_some() && texts.all(generated)
+        }
+        _ => false,
+    }
+}
+
+/// [`written_by_person`] for a whole record.
+pub(crate) fn record_by_person(record: &serde_json::Value) -> bool {
+    let is_true = |key: &str| record.get(key).and_then(|value| value.as_bool()) == Some(true);
+    written_by_person(
+        is_true("isMeta") || is_true("isCompactSummary"),
+        is_true("limitContinue"),
+        record.get("origin"),
+        record
+            .get("message")
+            .and_then(|message| message.get("content")),
+    )
+}
+
+/// A message the person sent while Claude was working. Claude Code hands it over inside the
+/// running turn and records it as a `queued_command` attachment instead of a `user` record.
+pub(crate) struct QueuedMessage {
+    pub content: serde_json::Value,
+    /// The `uuid` of the `user` record holding the same message, when one was written.
+    source_uuid: Option<String>,
+}
+
+impl QueuedMessage {
+    /// Whether the message is also one of the `user` records seen so far.
+    fn already_recorded(&self, user_uuids: &HashSet<String>) -> bool {
+        self.source_uuid
+            .as_ref()
+            .is_some_and(|uuid| user_uuids.contains(uuid))
+    }
+}
+
+/// Read a [`QueuedMessage`] from an `attachment` record. Queued task notifications and
+/// sub-agent messages use the same shape and are not a person's.
+pub(crate) fn queued_message(line: &str) -> Option<QueuedMessage> {
+    if !line.contains("\"queued_command\"") {
+        return None;
+    }
+    let mut record: serde_json::Value = serde_json::from_str(line).ok()?;
+    let attachment = record.get_mut("attachment")?;
+    let text = |key: &str| attachment.get(key).and_then(|value| value.as_str());
+    let is_true = |key: &str| attachment.get(key).and_then(|value| value.as_bool()) == Some(true);
+    if text("type") != Some("queued_command")
+        || text("commandMode").is_some_and(|mode| mode != "prompt")
+        || !written_by_person(
+            is_true("isMeta"),
+            is_true("limitContinue"),
+            attachment.get("origin"),
+            attachment.get("prompt"),
+        )
+    {
+        return None;
+    }
+    Some(QueuedMessage {
+        source_uuid: text("source_uuid").map(str::to_string),
+        content: attachment.get_mut("prompt")?.take(),
+    })
 }
 
 fn is_subagent_path(path: &Path) -> bool {
@@ -435,6 +564,7 @@ pub fn parse_conversation_file(path: &Path) -> Option<ConvFileResult> {
     let mut models: HashSet<String> = HashSet::new();
     // 文件内去重：同一 API 响应会按内容块拆成多行（message.id 相同、usage 相同），只记一次
     let mut seen_usage_keys: HashSet<String> = HashSet::new();
+    let mut prompt_uuids: HashSet<String> = HashSet::new();
 
     for (line_no, bytes) in reader.split(b'\n').enumerate() {
         let bytes = match bytes {
@@ -509,27 +639,32 @@ pub fn parse_conversation_file(path: &Path) -> Option<ConvFileResult> {
                 usage_entries.push(e);
             }
         }
-        if ltype != "user" || too_big {
+        if too_big || parsed.is_sidechain.unwrap_or(false) {
             continue;
         }
-        if parsed.is_sidechain.unwrap_or(false) {
-            continue;
-        }
-        let msg = match &parsed.message {
-            Some(m) => m,
-            None => continue,
-        };
-        // 仅保留真正的 user 角色
-        if let Some(role) = &msg.role {
-            if role != "user" {
-                continue;
+        let prompt_text = match ltype {
+            "user" => {
+                let msg = match &parsed.message {
+                    Some(m) => m,
+                    None => continue,
+                };
+                // 仅保留真正的 user 角色，且是用户自己写的
+                if msg.role.as_deref().is_some_and(|role| role != "user") || !parsed.by_person() {
+                    continue;
+                }
+                prompt_uuids.extend(parsed.uuid.clone());
+                msg.content.as_ref().and_then(extract_prompt_text)
             }
-        }
-        let content_val = match &msg.content {
-            Some(c) => c,
-            None => continue,
+            // Claude 工作途中用户发来的消息
+            "attachment" => queued_message(line)
+                .filter(|queued| !queued.already_recorded(&prompt_uuids))
+                .and_then(|queued| {
+                    message_count += 1;
+                    extract_prompt_text(&queued.content)
+                }),
+            _ => None,
         };
-        let prompt_text = match extract_prompt_text(content_val) {
+        let prompt_text = match prompt_text {
             Some(t) => t,
             None => continue,
         };
@@ -741,6 +876,9 @@ pub fn parse_conversation_detail_with_limit(
     let mut seen_calls: HashSet<String> = HashSet::new();
     let mut pending_usage: Option<MessageUsage> = None;
     let mut spawn_calls: Vec<SpawnCall> = Vec::new();
+    let mut user_uuids: HashSet<String> = HashSet::new();
+    // 最近一条斜杠命令在 messages 里的位置：它的输出写在紧接着的下一行
+    let mut last_command: Option<usize> = None;
 
     for bytes in reader.split(b'\n') {
         let bytes = match bytes {
@@ -811,13 +949,31 @@ pub fn parse_conversation_detail_with_limit(
             }
             continue;
         }
-        // @ 引用/上传的文件内容记录在 attachment 行里，紧跟在对应的用户消息之后：
-        // 并入上一条用户消息；前面不是用户消息时单独成条。其他 attachment（环境快照、
-        // 各种 reminder）不是对话内容，忽略。
+        // @ 引用/上传的文件内容记录在 attachment 行里，紧跟在对应的用户消息之后（中间可能
+        // 隔着 Claude Code 自己写的说明）：并入那条用户消息；前面不是用户消息时单独成条。
+        // Claude 工作途中用户发来的消息也记在 attachment 行里，单独成一条用户消息。
+        // 其他 attachment（环境快照、各种 reminder）不是对话内容，忽略。
         if ltype == "attachment" {
-            if let Some(block) = attachment_block(line, block_limit) {
-                let sidechain = file_is_subagent || parsed.is_sidechain.unwrap_or(false);
-                match messages.last_mut() {
+            let sidechain = file_is_subagent || parsed.is_sidechain.unwrap_or(false);
+            if let Some(queued) = queued_message(line) {
+                let blocks = content_to_blocks(Some(&queued.content), &mut tool_names, block_limit);
+                if !blocks.is_empty() && !queued.already_recorded(&user_uuids) {
+                    messages.push(ChatMessage {
+                        agent: Agent::Claude,
+                        uuid: parsed.uuid.unwrap_or_default(),
+                        role: "user".to_string(),
+                        timestamp: ts.unwrap_or(0),
+                        is_sidechain: sidechain,
+                        blocks,
+                        usage: None,
+                    });
+                }
+            } else if let Some(block) = attachment_block(line, block_limit) {
+                let previous = messages
+                    .iter_mut()
+                    .rev()
+                    .find(|message| message.role != "system");
+                match previous {
                     Some(last) if last.role == "user" && last.is_sidechain == sidechain => {
                         last.blocks.push(block);
                     }
@@ -864,8 +1020,37 @@ pub fn parse_conversation_detail_with_limit(
                 }
             }
         }
-        let role = msg.role.clone().unwrap_or_else(|| ltype.to_string());
+        let mut role = msg.role.clone().unwrap_or_else(|| ltype.to_string());
         let blocks = content_to_blocks(msg.content.as_ref(), &mut tool_names, block_limit);
+        let mut is_command = false;
+        if role == "user" {
+            // 命令的输出并入命令那一条，两者合起来是一次本地操作，不是发给 Claude 的消息
+            if let Some(output) = msg.content.as_ref().and_then(command_output) {
+                if last_command
+                    .take()
+                    .is_some_and(|at| at + 1 == messages.len())
+                {
+                    if let Some(command) = messages.last_mut() {
+                        command.role = "system".to_string();
+                        if !output.is_empty() {
+                            command
+                                .blocks
+                                .push(clipped_block("text", &output, None, block_limit));
+                        }
+                        continue;
+                    }
+                }
+            }
+            is_command = msg.content.as_ref().is_some_and(is_command_call);
+            // 工具结果也写在 user 行里，仍按工具结果显示
+            let only_results =
+                !blocks.is_empty() && blocks.iter().all(|block| block.kind == "tool_result");
+            if !only_results && !parsed.by_person() {
+                role = "system".to_string();
+            } else if !only_results {
+                user_uuids.extend(parsed.uuid.clone());
+            }
+        }
         record_claude_spawn_calls(
             &mut spawn_calls,
             parsed.uuid.as_deref().unwrap_or_default(),
@@ -890,6 +1075,8 @@ pub fn parse_conversation_detail_with_limit(
             blocks,
             usage,
         });
+        last_command = (is_command && messages.last().is_some_and(|last| last.role == "user"))
+            .then(|| messages.len() - 1);
     }
 
     if started_at == i64::MAX {
@@ -987,6 +1174,26 @@ fn record_claude_spawn_calls(
 }
 
 // ----------------------------- 文本处理 -----------------------------
+
+/// 斜杠命令的调用行：`<command-name>/foo</command-name>…`
+fn is_command_call(content: &serde_json::Value) -> bool {
+    content
+        .as_str()
+        .is_some_and(|text| text.trim_start().starts_with("<command-name>/"))
+}
+
+/// 本地命令写在下一行的输出，去掉外层标签；不是命令输出时为 None
+fn command_output(content: &serde_json::Value) -> Option<String> {
+    let text = content.as_str()?.trim();
+    ["local-command-stdout", "local-command-stderr"]
+        .iter()
+        .find_map(|tag| {
+            let inner = text
+                .strip_prefix(&format!("<{tag}>"))?
+                .strip_suffix(&format!("</{tag}>"))?;
+            Some(inner.trim().to_string())
+        })
+}
 
 /// 从 user 消息 content 提取可作为 prompt 的纯文本
 pub(crate) fn extract_prompt_text(content: &serde_json::Value) -> Option<String> {

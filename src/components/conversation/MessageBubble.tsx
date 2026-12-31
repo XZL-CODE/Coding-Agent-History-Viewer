@@ -51,6 +51,12 @@ function TextBlock({
   );
 }
 
+/** 思考块折叠时的预览。Codex 的思考摘要以「**标题**」开头：只显示去掉标记的首行 */
+export function thinkingPreview(text: string): string {
+  const firstLine = text.split("\n").find((line) => line.trim() !== "") ?? "";
+  return clipChars(plainSummary(firstLine), 90);
+}
+
 function ThinkingBlock({
   block,
   markdown,
@@ -62,9 +68,7 @@ function ThinkingBlock({
 }) {
   const t = useT();
   const text = block.text ?? "";
-  // Codex 的思考摘要以「**标题**」开头：折叠时只显示去掉标记的首行
-  const firstLine = text.split("\n").find((line) => line.trim() !== "") ?? "";
-  const preview = clipChars(plainSummary(firstLine), 90);
+  const preview = thinkingPreview(text);
   return (
     <Collapsible
       summary={
@@ -195,6 +199,11 @@ function messagePlainText(message: ChatMessage): string {
     .join("\n\n");
 }
 
+/** 文字块是否按 Markdown 渲染：用户输入与系统消息保持原文，助手回复与思考才渲染 */
+export function rendersMarkdown(message: ChatMessage, renderMode: RenderMode): boolean {
+  return renderMode === "rendered" && message.role !== "user" && message.role !== "system";
+}
+
 export const MessageBubble = memo(function MessageBubble({
   message,
   index,
@@ -214,12 +223,16 @@ export const MessageBubble = memo(function MessageBubble({
 }) {
   const t = useT();
   const { copied, copy } = useCopy();
-  const isUser = message.role === "user";
-  // system = 斜杠命令的调用标记（如 /btw）；侧问命令的回复 CC 不持久化
+  // 只有工具结果的消息在 API 里也归 user，但不是用户写的，不标「用户」
+  const isUser =
+    message.role === "user" && message.blocks.some((block) => block.kind !== "tool_result");
+  // system = 本地斜杠命令（如 /model、/btw），或 Claude Code 自己写入的内容
   const isSystem = message.role === "system";
-  // 用户输入保持原文；助手回复与思考按 Markdown 渲染
-  const markdown = renderMode === "rendered" && !isUser && !isSystem;
+  const markdown = rendersMarkdown(message, renderMode);
   const copyable = messagePlainText(message);
+  const isCommand = isSystem && copyable.startsWith("/");
+  // 侧问命令（/btw）的回复 CC 不持久化；有输出的命令，输出是第二块
+  const replyMissing = isCommand && message.agent === "claude" && message.blocks.length === 1;
 
   return (
     <div
@@ -232,8 +245,11 @@ export const MessageBubble = memo(function MessageBubble({
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
         <AgentBadge agent={message.agent} />
         {(isUser || isSystem) && (
-          <Badge tone={isUser ? "accent" : "warning"}>
-            {isUser ? t("roleUser") : t("commandBadge")}
+          <Badge
+            tone={isUser ? "accent" : isCommand ? "warning" : "muted"}
+            title={isSystem && !isCommand ? t("roleSystemTitle") : undefined}
+          >
+            {isUser ? t("roleUser") : isCommand ? t("commandBadge") : t("roleSystem")}
           </Badge>
         )}
         {message.isSidechain && <Badge tone="muted">{t("sidechainBadge")}</Badge>}
@@ -270,7 +286,7 @@ export const MessageBubble = memo(function MessageBubble({
           </BlockKeyContext.Provider>
         ))}
       </div>
-      {isSystem && message.agent === "claude" && (
+      {replyMissing && (
         <p className="mt-2 text-[11px] text-muted">{t("commandReplyNote")}</p>
       )}
     </div>

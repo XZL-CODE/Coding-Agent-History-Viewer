@@ -19,7 +19,8 @@ import rehypeHighlight from "rehype-highlight";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Image as ImageIcon } from "lucide-react";
 import { useT } from "@/i18n";
-import { rehypeMark } from "./rehypeMark";
+import { hasMatch } from "@/lib/textMatch";
+import { rehypeCountMarks, rehypeMark } from "./rehypeMark";
 import {
   codexDirectivesToLinks,
   DIRECTIVE_SCHEME,
@@ -183,6 +184,27 @@ export function Markdown({
       </ReactMarkdown>
     </div>
   );
+}
+
+/** 渲染后的文字可能不在源文里的写法：HTML 实体、反斜杠转义、脚注 */
+const REWRITTEN_SOURCE = /[&\\]|\[\^/;
+
+/** 这段 Markdown 渲染出来后会有多少处查找命中：用同一套插件走一遍，与高亮逐个对应 */
+export function countMarkdownHits(text: string, regex: RegExp): number {
+  const source = codexDirectivesToLinks(text);
+  if (!hasMatch(source, regex) && !REWRITTEN_SOURCE.test(source)) return 0;
+  let count = 0;
+  // ReactMarkdown 是不带 hook 的同步函数，直接调用只为跑插件，返回的元素不用
+  ReactMarkdown({
+    children: source,
+    remarkPlugins,
+    rehypePlugins: [
+      [rehypeHighlight, { detect: false }],
+      [rehypeMark, { regex }],
+      [rehypeCountMarks, { onCount: (value: number) => (count = value) }],
+    ],
+  });
+  return count;
 }
 
 /** 把代码包成 Markdown 围栏（围栏长度超过内容里最长的反引号串，内容里的 ``` 不会截断它） */
