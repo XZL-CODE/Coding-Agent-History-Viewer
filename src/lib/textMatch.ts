@@ -29,6 +29,11 @@ export function splitByRegex(text: string, regex: RegExp): TextPart[] {
     .filter((part) => part.text.length > 0);
 }
 
+/** 命中数，与 splitByRegex 切出的命中片段一一对应 */
+export function countMatches(text: string, regex: RegExp): number {
+  return text.match(regex)?.length ?? 0;
+}
+
 export function hasMatch(text: string, regex: RegExp): boolean {
   regex.lastIndex = 0;
   const matched = regex.test(text);

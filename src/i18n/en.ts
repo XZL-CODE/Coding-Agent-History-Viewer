@@ -313,6 +313,8 @@ export const en: Record<keyof typeof zh, string> = {
   /* ----------------------------- 会话详情 ConversationDetail ----------------------------- */
   conversationDetailTitle: "Session",
   roleUser: "User",
+  roleSystem: "System",
+  roleSystemTitle: "Written by Claude Code itself, not sent by the user",
   sidechainBadge: "subagent",
   thinkingLabel: "Thinking",
   toolResultLabel: "Tool result",
@@ -368,7 +370,10 @@ export const en: Record<keyof typeof zh, string> = {
   usageTimelineTitle: "Tokens per call (in call order)",
   usageTimelineHint:
     "Bar = context + output · click to jump to the message · sub-agent calls excluded",
+  usageTimelineMergedHint:
+    "Each bar covers {count} neighbouring calls and shows the largest · bar = context + output · click to jump to that call · sub-agent calls excluded",
   usageCallLabel: "Call #{n}",
+  usageMergedLabel: "Largest of calls #{from}–#{to}",
   usageCallCostLine: "cost {cost} · cache hit {hit}",
   usageClickToJump: "Click to jump to this message",
   usageByModelTitle: "By model",
@@ -422,8 +427,6 @@ export const en: Record<keyof typeof zh, string> = {
   outlineTitle: "User turns",
   outlineEmpty: "No user messages",
   copyMessage: "Copy message text",
-  loadedMessages: "Showing {shown} / {total} messages",
-  showAllMessages: "Show all",
   linkOpenExternal: "Open {url} in your browser",
   linkLocalTarget: "Link target: {target} (not opened from the app)",
   remoteImageLink: "Remote image: {label}",

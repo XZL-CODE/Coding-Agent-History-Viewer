@@ -512,17 +512,17 @@ fn push_conversation_body(
         if body.is_empty() {
             continue; // 整条消息没有可渲染内容（如仅含工具块且未勾选包含工具）
         }
-        let who = if m.role == "user" {
-            label("🧑 用户", "🧑 User")
-        } else {
-            match detail.agent {
+        let who = match m.role.as_str() {
+            "user" => label("🧑 用户", "🧑 User"),
+            "system" => label("⚙️ 系统", "⚙️ System"),
+            _ => match detail.agent {
                 Agent::Claude => "🤖 Claude",
                 Agent::Codex => "🤖 Codex",
                 Agent::Antigravity => "🤖 Antigravity",
                 Agent::Grok => "🤖 Grok Build",
                 Agent::DeepSeek => "🤖 DeepSeek Harness",
                 Agent::Freehand => "🤖 Freehand",
-            }
+            },
         };
         let side = if m.is_sidechain {
             label("（子代理）", " (subagent)")

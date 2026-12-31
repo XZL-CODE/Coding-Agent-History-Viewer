@@ -72,7 +72,11 @@ function HitRow({
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
         {showAgentBadge && <AgentBadge agent={hit.agent} />}
         <Badge tone={hit.role === "user" ? "accent" : "muted"}>
-          {hit.role === "user" ? t("roleUser") : t("hitRoleAssistant")}
+          {hit.role === "user"
+            ? t("roleUser")
+            : hit.role === "system"
+              ? t("roleSystem")
+              : t("hitRoleAssistant")}
         </Badge>
         {kindLabel && (
           <span className="flex items-center gap-1">

@@ -3,13 +3,13 @@
 
 import type { Agent } from "@/lib/types";
 import type { FindState, JumpTarget, ScrollAnchor } from "@/lib/tabs";
-import type { CollapseSignal } from "./Collapsible";
+import type { BlockMemory, CollapseSignal } from "./Collapsible";
 
 export interface ConversationMemory {
   /** 记住的状态属于哪一组消息；消息序号变了（如外部会话切换显示范围）时其余字段作废 */
   scope: string | null;
-  /** 折叠块的展开状态，键是「消息序号:块序号」 */
-  blocks: Map<string, boolean>;
+  /** 折叠块的展开状态等，见 BlockMemory */
+  blocks: BlockMemory;
   /** 最近一次「全部展开 / 折叠」 */
   collapse: CollapseSignal;
   anchor: ScrollAnchor | null;

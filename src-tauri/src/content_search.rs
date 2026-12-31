@@ -200,7 +200,7 @@ fn scan_file(target: &SearchTarget, query: &Query) -> (Vec<ConversationHit>, boo
             return false;
         }
         let candidates = match target.agent {
-            Agent::Claude => claude_candidates(&value),
+            Agent::Claude => claude_candidates(&value, line),
             Agent::Codex => codex_candidates(&value),
             Agent::Antigravity => antigravity_candidates(&value, &target.path),
             Agent::Grok | Agent::DeepSeek | Agent::Freehand => Vec::new(),
@@ -320,14 +320,8 @@ fn text_of(value: Option<&Value>) -> Option<String> {
 
 // ----------------------------- Claude -----------------------------
 
-fn claude_candidates(value: &Value) -> Vec<Candidate> {
+fn claude_candidates(value: &Value, line: &str) -> Vec<Candidate> {
     let line_type = value.get("type").and_then(Value::as_str).unwrap_or("");
-    if line_type != "user" && line_type != "assistant" {
-        return Vec::new();
-    }
-    let Some(message) = value.get("message") else {
-        return Vec::new();
-    };
     let uuid = value
         .get("uuid")
         .and_then(Value::as_str)
@@ -338,6 +332,27 @@ fn claude_candidates(value: &Value) -> Vec<Candidate> {
         .and_then(Value::as_str)
         .and_then(parser::iso_to_ms)
         .unwrap_or(0);
+    // A message sent while Claude was working is stored as an attachment.
+    if line_type == "attachment" {
+        return parser::queued_message(line)
+            .and_then(|queued| parser::extract_prompt_text(&queued.content))
+            .map(|text| Candidate {
+                role: "user",
+                kind: "text",
+                uuid,
+                timestamp,
+                tool_name: None,
+                text,
+            })
+            .into_iter()
+            .collect();
+    }
+    if line_type != "user" && line_type != "assistant" {
+        return Vec::new();
+    }
+    let Some(message) = value.get("message") else {
+        return Vec::new();
+    };
     let role = message
         .get("role")
         .and_then(Value::as_str)
@@ -346,7 +361,11 @@ fn claude_candidates(value: &Value) -> Vec<Candidate> {
         return Vec::new();
     };
     let make = |kind: &'static str, tool_name: Option<String>, text: String| Candidate {
-        role: if role == "user" { "user" } else { "assistant" },
+        role: match role {
+            "user" if parser::record_by_person(value) => "user",
+            "user" => "system",
+            _ => "assistant",
+        },
         kind,
         uuid: uuid.clone(),
         timestamp,
@@ -821,6 +840,23 @@ mod tests {
         let blank = search_targets(&targets, "   ", 100);
         assert!(blank.hits.is_empty());
         assert_eq!(blank.scanned_files, 0);
+    }
+
+    #[test]
+    fn claude_hits_name_who_wrote_the_message() {
+        let fixture = "f1e2d3c4-aaaa-bbbb-cccc-000000000002.jsonl";
+        let targets = vec![target(Agent::Claude, fixture)];
+        let hit = |query: &str| {
+            let response = search_targets(&targets, query, 100);
+            assert_eq!(response.hits.len(), 1, "{query}");
+            let hit = &response.hits[0];
+            (hit.message_uuid.clone(), hit.role.clone())
+        };
+        let expect = |uuid: &str, role: &str| (uuid.to_string(), role.to_string());
+        assert_eq!(hit("小游戏"), expect("typed", "user"));
+        assert_eq!(hit("存档"), expect("queued", "user"));
+        assert_eq!(hit("ran out of context"), expect("summary", "system"));
+        assert_eq!(hit("usage limit"), expect("continue", "system"));
     }
 
     #[test]

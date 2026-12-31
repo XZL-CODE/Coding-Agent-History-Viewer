@@ -1,12 +1,13 @@
-// 对话消息查看器：渲染方式、全部展开 / 折叠、会话内查找（⌘/Ctrl+F）、分批渲染、
-// 跳到指定消息与跟随滚动的大纲。本机会话详情与外部会话详情共用，页头内容（标题、元信息、
-// 用量面板等）由调用方通过 header 传入。
+// 对话消息查看器：渲染方式、全部展开 / 折叠、会话内查找（⌘/Ctrl+F）、跳到指定消息与
+// 跟随滚动的大纲。只渲染视口附近的消息，见 WindowedList。本机会话详情与外部会话详情共用，
+// 页头内容（标题、元信息、用量面板等）由调用方通过 header 传入。
 // 在会话标签里时，打开时要定位的消息（jump）与标签记住的状态（memory：阅读位置、查找词、
 // 折叠块的展开状态）由标签传入，见 components/tabs 与 memory.ts。
 
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,8 +22,8 @@ import {
 import { useT } from "@/i18n";
 import { Button, CenterMessage } from "@/components/ui";
 import type { ChatMessage } from "@/lib/types";
-import type { JumpTarget, ScrollAnchor } from "@/lib/tabs";
-import { cn, formatNumber, isMac } from "@/lib/utils";
+import type { JumpTarget } from "@/lib/tabs";
+import { cn, isMac } from "@/lib/utils";
 import { buildTokenRegex } from "@/lib/textMatch";
 import { useStoredPreference } from "@/hooks/useStoredPreference";
 import { useTabActive } from "@/components/tabs/TabActive";
@@ -32,52 +33,49 @@ import {
   type CollapseSignal,
 } from "./Collapsible";
 import { ContentWidthSwitch } from "./ContentWidth";
+import { countMessageHits } from "./countHits";
+import { estimateMessageHeight } from "./estimateHeight";
 import { FindBar } from "./FindBar";
 import { MessageBubble, type RenderMode } from "./MessageBubble";
 import type { SubagentCardUsage } from "./SubagentUsage";
 import { buildOutline, Outline } from "./Outline";
 import { createConversationMemory, type ConversationMemory } from "./memory";
+import { useFindHits, type FindStart } from "./useFindHits";
+import { WindowedList, type WindowedListHandle } from "./WindowedList";
 
-const BATCH_SIZE = 60;
 const RENDER_MODE_KEY = "cchv-md-render";
+/**
+ * WebKit（macOS 的 WebView）每换一批消息就把屏幕上没变的消息也重画一遍，滚动会一顿一顿；
+ * 每条消息单独成层就不用重画。Chromium 没有这个问题，单独成层反而会让低分屏上的文字发虚。
+ */
+const ITEM_CLASS = cn("pb-3", isMac && "will-change-transform");
 
 function parseRenderMode(raw: string | null): RenderMode {
   return raw === "raw" ? "raw" : "rendered";
 }
 
-function sameElements(a: HTMLElement[], b: HTMLElement[]): boolean {
-  return a.length === b.length && a.every((element, index) => element === b[index]);
+function messageKey(message: ChatMessage, index: number): string {
+  return `${index}:${message.uuid}`;
 }
 
-/** 消息列表里第 index 条消息的外框；还没渲染时为 null */
-function messageElement(list: HTMLElement | null, index: number): HTMLElement | null {
-  const element = list?.children[index];
-  return element instanceof HTMLElement && element.dataset.msgIndex === String(index)
-    ? element
-    : null;
-}
-
-/** 当前阅读位置：视口顶边所在的那条消息，以及顶边在它里面往下多少像素（在它上方时为负） */
-function readAnchor(root: HTMLElement, list: HTMLElement): ScrollAnchor | null {
-  const rootTop = root.getBoundingClientRect().top;
-  const items = Array.from(list.children).filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement && child.dataset.msgIndex !== undefined
-  );
-  if (items.length === 0) return null;
-  // 第一条底边低于视口顶边的消息；消息按顺序排列，二分查找
-  let low = 0;
-  let high = items.length - 1;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (items[middle].getBoundingClientRect().bottom > rootTop) high = middle;
-    else low = middle + 1;
+/** 打开时要定位到第几条消息：uuid 优先，其次时间最近的一条 */
+function findJumpIndex(messages: ChatMessage[], jump: JumpTarget): number | null {
+  if (jump.uuid) {
+    const found = messages.findIndex((message) => message.uuid === jump.uuid);
+    if (found >= 0) return found;
   }
-  const element = items[low];
-  return {
-    index: Number(element.dataset.msgIndex),
-    offset: Math.round(rootTop - element.getBoundingClientRect().top),
-  };
+  if (!jump.timestamp) return null;
+  const target = jump.timestamp;
+  let best: number | null = null;
+  let bestDiff = Number.POSITIVE_INFINITY;
+  messages.forEach((message, index) => {
+    const diff = Math.abs(message.timestamp - target);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = index;
+    }
+  });
+  return best;
 }
 
 /** 页头渲染时可用的上下文：用量面板需要轮次数、跳转函数与调用指纹索引 */
@@ -157,30 +155,8 @@ export function ConversationView({
   const expandAll = () => applyCollapse("open");
   const collapseAll = () => applyCollapse("closed");
 
-  // ---- 分批渲染 ----
-  const [visible, setVisible] = useState(BATCH_SIZE);
-  useEffect(() => {
-    setVisible(BATCH_SIZE);
-  }, [messages]);
-  const ensureVisible = useCallback((index: number) => {
-    setVisible((value) => Math.max(value, index + BATCH_SIZE));
-  }, []);
-  const observerRef = useRef<IntersectionObserver | null>(null);
-  const sentinelRef = useCallback((node: HTMLDivElement | null) => {
-    observerRef.current?.disconnect();
-    observerRef.current = null;
-    if (!node) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible((value) => value + BATCH_SIZE);
-        }
-      },
-      { rootMargin: "600px 0px" }
-    );
-    observer.observe(node);
-    observerRef.current = observer;
-  }, []);
+  const listRef = useRef<WindowedListHandle>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   // ---- 会话内查找 ----
   const [findOpen, setFindOpen] = useState(
@@ -195,68 +171,20 @@ export function ConversationView({
     mem.find = { open: findOpen, query: findQuery };
     memoryChanged.current?.();
   }, [mem, findOpen, findQuery]);
-  // 命中变化时是否滚到当前命中：用户在查找（输入、上一个 / 下一个、从搜索结果打开）时跟随；
-  // 恢复阅读位置时不跟随，免得把视口从原来的位置拉走
-  const followHit = useRef(!mem.anchor || Boolean(freshJump?.query));
+  // 从哪里找第一处命中：输入查找词时从头找并滚过去；恢复阅读位置时从那里往下找，不滚动，
+  // 免得把视口从原来的位置拉走；从搜索结果打开时见下面的定位
+  const [findStart, setFindStart] = useState<FindStart>(() => ({
+    index: mem.anchor?.index ?? 0,
+    follow: mem.anchor || freshJump ? "never" : "always",
+  }));
   const changeFindQuery = (query: string) => {
-    followHit.current = true;
+    setFindStart({ index: 0, follow: "always" });
     setFindQuery(query);
   };
   const regex = useMemo(
     () => (findOpen ? buildTokenRegex(findQuery.split(/\s+/)) : null),
     [findOpen, findQuery]
   );
-  // 查找时渲染全部消息，这样命中才能被定位；换了一组消息（如切换视图）时同样重新铺满，
-  // 并且要排在上面的分批重置之后执行
-  useEffect(() => {
-    if (regex && messages.length > 0) setVisible(messages.length);
-  }, [regex, messages]);
-  const listRef = useRef<HTMLDivElement>(null);
-  const [hits, setHits] = useState<HTMLElement[]>([]);
-  const [activeHit, setActiveHit] = useState(0);
-  useEffect(() => {
-    setActiveHit(0);
-  }, [regex, messages]);
-  useEffect(() => {
-    const container = listRef.current;
-    if (!container || !regex) {
-      setHits([]);
-      return;
-    }
-    let frame = 0;
-    const collect = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const next = Array.from(
-          container.querySelectorAll<HTMLElement>("mark.find-hit")
-        );
-        setHits((current) => (sameElements(current, next) ? current : next));
-      });
-    };
-    collect();
-    const observer = new MutationObserver(collect);
-    observer.observe(container, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [regex, messages, renderMode]);
-  useEffect(() => {
-    hits.forEach((element, index) =>
-      element.classList.toggle("find-hit-active", index === activeHit)
-    );
-    if (followHit.current) hits[activeHit]?.scrollIntoView({ block: "center" });
-  }, [hits, activeHit]);
-  const nextHit = () => {
-    followHit.current = true;
-    if (hits.length > 0) setActiveHit((index) => (index + 1) % hits.length);
-  };
-  const prevHit = () => {
-    followHit.current = true;
-    if (hits.length > 0) {
-      setActiveHit((index) => (index - 1 + hits.length) % hits.length);
-    }
-  };
   const openFind = useCallback(() => {
     setFindOpen(true);
     setFindFocus((token) => token + 1);
@@ -276,138 +204,62 @@ export function ConversationView({
   }, [openFind, active]);
 
   // ---- 定位目标消息（打开时的目标或大纲点击）----
-  const [scrollTarget, setScrollTarget] = useState<{
-    index: number;
-    nonce: number;
-  } | null>(null);
-  const handledScroll = useRef<number | null>(null);
   const [highlightIdx, setHighlightIdx] = useState<number | null>(null);
-  useEffect(() => {
-    if (!jump || messages.length === 0 || mem.jumpNonce === jump.nonce) return;
-    mem.jumpNonce = jump.nonce;
-    if (jump.query) {
-      followHit.current = true;
-      setFindOpen(true);
-      setFindQuery(jump.query);
-    }
-    let index: number | null = null;
-    if (jump.uuid) {
-      const found = messages.findIndex((message) => message.uuid === jump.uuid);
-      if (found >= 0) index = found;
-    }
-    if (index === null && jump.timestamp) {
-      const target = jump.timestamp;
-      let bestDiff = Number.POSITIVE_INFINITY;
-      messages.forEach((message, position) => {
-        const diff = Math.abs(message.timestamp - target);
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          index = position;
-        }
-      });
-    }
-    if (index !== null) setScrollTarget({ index, nonce: Date.now() });
-  }, [jump, messages, mem]);
-  useEffect(() => {
-    if (scrollTarget) ensureVisible(scrollTarget.index);
-  }, [scrollTarget, ensureVisible]);
-  useEffect(() => {
-    if (
-      !scrollTarget ||
-      handledScroll.current === scrollTarget.nonce ||
-      visible <= scrollTarget.index
-    ) {
-      return;
-    }
-    handledScroll.current = scrollTarget.nonce;
-    const frame = requestAnimationFrame(() => {
-      messageElement(listRef.current, scrollTarget.index)?.scrollIntoView({
-        block: "center",
-      });
-    });
-    setHighlightIdx(scrollTarget.index);
-    const timer = window.setTimeout(() => setHighlightIdx(null), 2500);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
-  }, [scrollTarget, visible]);
-  const jumpTo = useCallback(
-    (index: number) => setScrollTarget({ index, nonce: Date.now() }),
-    []
-  );
+  const highlightTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
+  const jumpTo = useCallback((index: number) => {
+    listRef.current?.scrollTo(index);
+    setHighlightIdx(index);
+    window.clearTimeout(highlightTimer.current);
+    highlightTimer.current = window.setTimeout(() => setHighlightIdx(null), 2500);
+  }, []);
 
-  // ---- 阅读位置：滚动停下后记到标签上；重新渲染时（没有要定位的消息）回到记住的位置 ----
-  const hasMessages = messages.length > 0;
-  const [pendingRestore, setPendingRestore] = useState<ScrollAnchor | null>(null);
+  // 打开时定位到目标消息；没有目标时回到记住的阅读位置。赶在第一次画出来之前，不闪一下开头
   const restoreChecked = useRef(false);
-  useEffect(() => {
-    if (restoreChecked.current || !hasMessages) return;
+  useLayoutEffect(() => {
+    if (messages.length === 0) return;
+    const restoring = !restoreChecked.current;
     restoreChecked.current = true;
-    const anchor = mem.anchor;
-    if (freshJump || !anchor || anchor.index >= messages.length) return;
-    setPendingRestore(anchor);
-    ensureVisible(anchor.index);
-  }, [hasMessages, freshJump, mem, messages.length, ensureVisible]);
-  useEffect(() => {
-    if (!pendingRestore || visible <= pendingRestore.index) return;
-    // 离屏消息先按预估高度占位（cv-auto），滚过去几帧后才按实际高度排版，位置会跟着变：
-    // 每帧重新量一次，连续几帧都对准才算完，最多量半秒左右
-    let frame = 0;
-    let attempts = 0;
-    let steady = 0;
-    const align = () => {
-      const list = listRef.current;
-      const root = list?.closest<HTMLElement>("[data-scroll-root]");
-      const element = messageElement(list ?? null, pendingRestore.index);
-      if (!root || !element) {
-        setPendingRestore(null);
-        return;
+    if (jump && mem.jumpNonce !== jump.nonce) {
+      mem.jumpNonce = jump.nonce;
+      const index = findJumpIndex(messages, jump);
+      if (jump.query) {
+        setFindOpen(true);
+        setFindQuery(jump.query);
+        // 目标消息里就有命中时对准它；命中在折叠着的块里时停在目标消息上
+        setFindStart({ index: index ?? 0, follow: index === null ? "always" : "inside" });
       }
-      const delta =
-        element.getBoundingClientRect().top -
-        root.getBoundingClientRect().top +
-        pendingRestore.offset;
-      attempts += 1;
-      steady = Math.abs(delta) < 1 ? steady + 1 : 0;
-      if (steady >= 4 || attempts > 30) {
-        setPendingRestore(null);
-        return;
-      }
-      if (steady === 0) root.scrollTop += delta;
-      frame = requestAnimationFrame(align);
-    };
-    frame = requestAnimationFrame(align);
-    return () => cancelAnimationFrame(frame);
-  }, [pendingRestore, visible]);
-  const restoring = pendingRestore !== null;
-  useEffect(() => {
-    const list = listRef.current;
-    const root = list?.closest<HTMLElement>("[data-scroll-root]");
-    if (!list || !root || restoring) return;
-    let timer = 0;
-    const save = () => {
-      const anchor = readAnchor(root, list);
-      if (!anchor) return;
-      if (
-        mem.anchor?.index === anchor.index &&
-        mem.anchor.offset === anchor.offset
-      ) {
-        return;
-      }
-      mem.anchor = anchor;
-      memoryChanged.current?.();
-    };
-    const onScroll = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(save, 250);
-    };
-    root.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.clearTimeout(timer);
-      root.removeEventListener("scroll", onScroll);
-    };
-  }, [hasMessages, restoring, mem]);
+      if (index !== null) jumpTo(index);
+    } else if (restoring && mem.anchor && mem.anchor.index < messages.length) {
+      listRef.current?.scrollTo(mem.anchor.index, {
+        kind: "offset",
+        offset: mem.anchor.offset,
+      });
+    }
+  }, [jump, messages, mem, jumpTo]);
+
+  // ---- 查找命中 ----
+  const countHits = useMemo(
+    () =>
+      regex
+        ? (index: number) =>
+            countMessageHits(messages[index], index, {
+              regex,
+              renderMode,
+              blocks: mem.blocks,
+              collapse,
+              t,
+            })
+        : null,
+    [regex, messages, renderMode, mem, collapse, t]
+  );
+  const find = useFindHits({
+    count: messages.length,
+    countHits,
+    start: findStart,
+    list: listRef,
+    container: containerRef,
+  });
 
   const outline = useMemo(() => buildOutline(messages), [messages]);
   // 调用指纹 → 消息下标：用量面板的图表点击后跳到承载该次调用的消息
@@ -426,32 +278,51 @@ export function ConversationView({
     return map;
   }, [messages]);
 
-  // 大纲跟随滚动：视口内最靠上的用户轮次为当前轮次；没有用户轮次在视口内时沿用上一个
+  // ---- 随滚动更新：大纲的当前轮次；停下后把阅读位置记到标签上 ----
   const [activeTurn, setActiveTurn] = useState<number | null>(null);
-  useEffect(() => {
-    if (outline.length === 0) return;
-    const elements = outline
-      .filter((turn) => turn.index < visible)
-      .map((turn) => messageElement(listRef.current, turn.index))
-      .filter((element): element is HTMLElement => element !== null);
-    if (elements.length === 0) return;
-    const inView = new Set<number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const index = Number((entry.target as HTMLElement).dataset.msgIndex);
-          if (entry.isIntersecting) inView.add(index);
-          else inView.delete(index);
-        }
-        if (inView.size > 0) setActiveTurn(Math.min(...inView));
-      },
-      { rootMargin: "-10% 0px -60% 0px" }
-    );
-    elements.forEach((element) => observer.observe(element));
-    return () => observer.disconnect();
-  }, [outline, visible]);
+  const saveTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+  const onView = useCallback(
+    (index: number | null) => {
+      // 视口正中那条消息所属的一轮
+      let turn: number | null = null;
+      for (const { index: first } of outline) {
+        if (index === null || first > index) break;
+        turn = first;
+      }
+      setActiveTurn(turn);
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => {
+        const anchor = listRef.current?.anchor();
+        if (!anchor) return;
+        if (mem.anchor?.index === anchor.index && mem.anchor.offset === anchor.offset) return;
+        mem.anchor = anchor;
+        memoryChanged.current?.();
+      }, 250);
+    },
+    [mem, outline]
+  );
 
-  const shown = Math.min(visible, messages.length);
+  // 每次「全部展开 / 折叠」都换一个函数，没渲染的消息随之重新预估
+  const estimate = useCallback(
+    (message: ChatMessage, width: number) =>
+      estimateMessageHeight(message, width, collapse.forced === "open"),
+    [collapse]
+  );
+  const renderMessage = useCallback(
+    (message: ChatMessage, index: number) => (
+      <MessageBubble
+        message={message}
+        index={index}
+        highlighted={highlightIdx === index}
+        renderMode={renderMode}
+        regex={regex}
+        subagentCards={subagentCards}
+      />
+    ),
+    [highlightIdx, renderMode, regex, subagentCards]
+  );
+
   const modKey = isMac ? "⌘" : "Ctrl+";
 
   return (
@@ -509,10 +380,11 @@ export function ConversationView({
               <FindBar
                 query={findQuery}
                 onQueryChange={changeFindQuery}
-                current={hits.length > 0 ? activeHit : 0}
-                total={hits.length}
-                onPrev={prevHit}
-                onNext={nextHit}
+                current={find.current}
+                total={find.total}
+                counting={find.counting}
+                onPrev={() => find.move(-1)}
+                onNext={() => find.move(1)}
                 onClose={() => setFindOpen(false)}
                 focusToken={findFocus}
               />
@@ -525,43 +397,16 @@ export function ConversationView({
             ) : (
               <CollapseContext.Provider value={collapse}>
                 <BlockMemoryContext.Provider value={mem.blocks}>
-                  <div ref={listRef} className="space-y-3">
-                    {messages.slice(0, visible).map((message, index) => (
-                      <div
-                        key={message.uuid || index}
-                        data-msg-index={index}
-                        className="cv-auto"
-                      >
-                        <MessageBubble
-                          message={message}
-                          index={index}
-                          highlighted={highlightIdx === index}
-                          renderMode={renderMode}
-                          regex={regex}
-                          subagentCards={subagentCards}
-                        />
-                      </div>
-                    ))}
-                    {shown < messages.length && (
-                      <>
-                        <div ref={sentinelRef} aria-hidden className="h-px" />
-                        <div className="flex items-center justify-center gap-3 py-2 text-[11px] text-muted">
-                          <span>
-                            {t("loadedMessages", {
-                              shown: formatNumber(shown),
-                              total: formatNumber(messages.length),
-                            })}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setVisible(messages.length)}
-                            className="font-medium text-accent hover:underline"
-                          >
-                            {t("showAllMessages")}
-                          </button>
-                        </div>
-                      </>
-                    )}
+                  <div ref={containerRef}>
+                    <WindowedList
+                      ref={listRef}
+                      items={messages}
+                      keyOf={messageKey}
+                      estimate={estimate}
+                      render={renderMessage}
+                      onView={onView}
+                      itemClassName={ITEM_CLASS}
+                    />
                   </div>
                 </BlockMemoryContext.Provider>
               </CollapseContext.Provider>

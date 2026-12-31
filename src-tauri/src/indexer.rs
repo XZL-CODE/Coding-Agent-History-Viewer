@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEDUP_WINDOW_MS: i64 = 5 * 60 * 1000;
-const CACHE_VERSION: u32 = 11;
+const CACHE_VERSION: u32 = 12;
 /// Desktop sessions parsed over one database connection.
 const DESKTOP_BATCH: usize = 64;
 /// A desktop session waiting to be parsed: cache key, fingerprint, composer ID.

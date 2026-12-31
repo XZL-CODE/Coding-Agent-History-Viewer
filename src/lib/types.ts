@@ -59,7 +59,8 @@ export interface ConversationHit {
   /** 与详情页 ChatMessage.uuid 对应；详情合并掉该消息时按时间戳回退定位 */
   messageUuid: string;
   timestamp: number;
-  role: "user" | "assistant";
+  /** system：Claude Code 自己写入的内容，见 ChatMessage.role */
+  role: "user" | "assistant" | "system";
   kind: "text" | "thinking" | "tool_use";
   toolName: string | null;
   snippet: string;
@@ -133,6 +134,7 @@ export interface ContentBlock {
 export interface ChatMessage {
   uuid: string;
   agent: Agent;
+  /** system：本地斜杠命令，或 Claude Code 自己写入的内容（上下文摘要、图片说明、任务通知等） */
   role: "user" | "assistant" | "system";
   timestamp: number;
   isSidechain: boolean;

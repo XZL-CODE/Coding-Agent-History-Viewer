@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -145,6 +145,9 @@ function CompositionBar({ label, parts }: { label: string; parts: CostParts }) {
   );
 }
 
+/** 图里最多画多少根柱子。再多时每根不到两三像素，看不清，画起来也慢 */
+const MAX_BARS = 400;
+
 interface CallRow {
   n: number;
   callKey: string;
@@ -162,12 +165,28 @@ interface CallRow {
   approxPrice: boolean;
 }
 
+/** 一根柱子：相邻几次调用里用量最大的那一次，以及这根柱子盖住的范围 */
+interface CallBar extends CallRow {
+  from: number;
+  to: number;
+}
+
+function toBars(rows: CallRow[], perBar: number): CallBar[] {
+  const bars: CallBar[] = [];
+  for (let first = 0; first < rows.length; first += perBar) {
+    const group = rows.slice(first, first + perBar);
+    const largest = group.reduce((max, row) => (usageTotal(row) > usageTotal(max) ? row : max));
+    bars.push({ ...largest, from: group[0].n, to: group[group.length - 1].n });
+  }
+  return bars;
+}
+
 function CallTooltip({
   active,
   payload,
 }: {
   active?: boolean;
-  payload?: { payload?: CallRow }[];
+  payload?: { payload?: CallBar }[];
 }) {
   const t = useT();
   const row = payload?.[0]?.payload;
@@ -177,6 +196,14 @@ function CallTooltip({
       <div className="font-medium text-foreground">
         {t("usageCallLabel", { n: row.n })} · {shortModel(row.model)}
       </div>
+      {row.to > row.from && (
+        <div className="text-muted">
+          {t("usageMergedLabel", {
+            from: formatNumber(row.from),
+            to: formatNumber(row.to),
+          })}
+        </div>
+      )}
       <div className="text-muted">
         {absoluteTime(row.timestamp)}
         {row.effort && ` · ${t("usageEffortLine", { value: row.effort })}`}
@@ -213,12 +240,15 @@ function CallTooltip({
   );
 }
 
-/** 每次调用一根堆叠柱，四段同一单位（tokens），只有一条 y 轴；点击整根柱子跳到对应消息 */
-function CallChart({
-  rows,
+/**
+ * 每次调用一根堆叠柱（调用太多时一根代表相邻几次，见 toBars），四段同一单位（tokens），只有一条
+ * y 轴；点击整根柱子跳到对应消息。会话页滚动时会反复渲染，参数不变就不重画。
+ */
+const CallChart = memo(function CallChart({
+  bars,
   onPick,
 }: {
-  rows: CallRow[];
+  bars: CallBar[];
   onPick: (callKey: string) => void;
 }) {
   // 段与段之间用 1px 底色描边充当缝隙；柱子窄于 5px 时缝隙会把柱子吃掉，此时不描边
@@ -233,22 +263,22 @@ function CallChart({
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const gap = width > 0 && (width - 64) / rows.length >= 5 ? 1 : 0;
+  const gap = width > 0 && (width - 64) / bars.length >= 5 ? 1 : 0;
   return (
     <div ref={wrapperRef}>
     <ResponsiveContainer width="100%" height={220}>
       <BarChart
-        data={rows}
+        data={bars}
         margin={{ top: 8, right: 8, bottom: 0, left: -2 }}
         className="cursor-pointer"
         onClick={(state) => {
           const index = state?.activeTooltipIndex;
-          if (typeof index === "number" && rows[index]) onPick(rows[index].callKey);
+          if (typeof index === "number" && bars[index]) onPick(bars[index].callKey);
         }}
       >
         <CartesianGrid stroke={GRID} vertical={false} />
         <XAxis
-          dataKey="n"
+          dataKey="from"
           tick={{ fill: AXIS, fontSize: 10 }}
           interval="preserveStartEnd"
           minTickGap={24}
@@ -280,7 +310,7 @@ function CallChart({
     </ResponsiveContainer>
     </div>
   );
-}
+});
 
 function ModelTable({ rows }: { rows: SessionModelUsage[] }) {
   const t = useT();
@@ -520,6 +550,16 @@ export function UsagePanel({
     [breakdown.calls]
   );
 
+  const callsPerBar = Math.max(1, Math.ceil(mainRows.length / MAX_BARS));
+  const bars = useMemo(() => toBars(mainRows, callsPerBar), [mainRows, callsPerBar]);
+  const pick = useCallback(
+    (callKey: string) => {
+      const index = callIndexByKey.get(callKey);
+      if (index !== undefined) onJump(index);
+    },
+    [callIndexByKey, onJump]
+  );
+
   // 各档位的调用次数（含子代理），从低到高；没有任何调用记录档位时不显示
   const effortMix = useMemo(() => {
     const counts = new Map<string | null, number>();
@@ -546,10 +586,6 @@ export function UsagePanel({
     breakdown.costParts.cacheRead +
     breakdown.costParts.cacheCreation +
     breakdown.costParts.output;
-  const pick = (callKey: string) => {
-    const index = callIndexByKey.get(callKey);
-    if (index !== undefined) onJump(index);
-  };
   const cardIndex = (row: SubagentUsage) =>
     row.card ? messageIndexByUuid.get(row.card.messageUuid) : undefined;
   const pickSubagent = (row: SubagentUsage) => {
@@ -747,10 +783,14 @@ export function UsagePanel({
                 <span className="text-xs font-semibold text-foreground">
                   {t("usageTimelineTitle")}
                 </span>
-                <span className="text-[11px] text-muted">{t("usageTimelineHint")}</span>
+                <span className="text-[11px] text-muted">
+                  {callsPerBar > 1
+                    ? t("usageTimelineMergedHint", { count: callsPerBar })
+                    : t("usageTimelineHint")}
+                </span>
               </div>
               <div className="mt-2">
-                <CallChart rows={mainRows} onPick={pick} />
+                <CallChart bars={bars} onPick={pick} />
               </div>
               <SeriesLegend className="mt-1 justify-center" />
             </div>

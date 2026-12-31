@@ -54,9 +54,11 @@ const RESULTLESS_TOOLS: [&str; 2] = ["web_search", "image_generation"];
 /// 标题只取一行，长度兜底；前端再做纯文本摘要与截短。
 const TITLE_MAX_CHARS: usize = 300;
 /// 消息标题里的说话人：(文案, role, 助手消息的产品)。
-const SPEAKERS: [(&str, &str, Option<Agent>); 8] = [
+const SPEAKERS: [(&str, &str, Option<Agent>); 10] = [
     ("🧑 用户", "user", None),
     ("🧑 User", "user", None),
+    ("⚙️ 系统", "system", None),
+    ("⚙️ System", "system", None),
     ("🤖 Claude", "assistant", Some(Agent::Claude)),
     ("🤖 Codex", "assistant", Some(Agent::Codex)),
     ("🤖 Antigravity", "assistant", Some(Agent::Antigravity)),
@@ -1478,6 +1480,13 @@ mod tests {
                     ),
                     block("image", Some("截图.png"), None),
                 ],
+            ),
+            message(
+                agent,
+                "system",
+                minute(6),
+                false,
+                vec![text("/model opus\n\nSet model to `opus`")],
             ),
             message(
                 agent,

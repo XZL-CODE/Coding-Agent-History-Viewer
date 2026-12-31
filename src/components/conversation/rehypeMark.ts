@@ -48,3 +48,16 @@ export function rehypeMark(options: { regex: RegExp | null }) {
     if (options.regex) walk(tree, options.regex);
   };
 }
+
+function countMarks(node: HastNode): number {
+  if (node.tagName === "mark") return 1;
+  return (node.children ?? []).reduce((sum, child) => sum + countMarks(child), 0);
+}
+
+/** 只数 rehypeMark 标出的命中，不需要渲染结果：数完把树清空，省掉生成元素 */
+export function rehypeCountMarks(options: { onCount: (count: number) => void }) {
+  return (tree: HastNode) => {
+    options.onCount(countMarks(tree));
+    tree.children = [];
+  };
+}

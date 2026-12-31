@@ -177,3 +177,68 @@ fn session_detail_golden() {
         .collect();
     assert_eq!(detail_keys, index_keys);
 }
+
+// ---------- 谁写的：用户本人，还是 Claude Code 自己 ----------
+
+/// 合成会话：每种由 Claude Code 自己写入的 user 行各一条，夹着用户真正发的消息。
+#[test]
+fn attribution_golden() {
+    let path = fixture("f1e2d3c4-aaaa-bbbb-cccc-000000000002.jsonl");
+    let r = parser::parse_conversation_file(&path).expect("fixture 应能解析");
+
+    let prompts: Vec<&str> = r.user_prompts.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(
+        prompts,
+        vec![
+            "搭一个小游戏",
+            "[Image]\n顺便加个存档",
+            "/model opus",
+            "旧版本没有任何标记的消息"
+        ],
+        "只有用户写的才算 Prompt；工作途中发来的也算；已记过的不重复算"
+    );
+    assert_eq!(r.first_prompt, "搭一个小游戏");
+
+    let d = parser::parse_conversation_detail(&path).expect("fixture 应能解析");
+    let shown: Vec<(&str, &str)> = d
+        .messages
+        .iter()
+        .map(|message| (message.uuid.as_str(), message.role.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        vec![
+            ("skill", "system"),
+            ("typed", "user"),
+            ("image-note", "system"),
+            ("reply", "assistant"),
+            ("result", "user"),
+            ("queued", "user"),
+            ("summary", "system"),
+            ("task", "system"),
+            ("continue", "system"),
+            ("command", "system"),
+            ("interrupted", "system"),
+            ("old-task", "system"),
+            ("old", "user"),
+        ]
+    );
+
+    let find = |uuid: &str| d.messages.iter().find(|m| m.uuid == uuid).unwrap();
+    // 文件附件越过图片说明，仍并入用户那条消息
+    let typed = find("typed");
+    assert_eq!(typed.blocks.len(), 2);
+    assert_eq!(typed.blocks[1].kind, "attachment");
+    // 工作途中发来的消息用发送时间，图片照常显示
+    let queued = find("queued");
+    assert_eq!(queued.timestamp, iso_ms("2026-12-01T08:02:00.000Z"));
+    let kinds: Vec<&str> = queued.blocks.iter().map(|b| b.kind.as_str()).collect();
+    assert_eq!(kinds, vec!["image", "text"]);
+    // 命令的输出并入命令那一条，去掉标签
+    let command: Vec<&str> = find("command")
+        .blocks
+        .iter()
+        .filter_map(|b| b.text.as_deref())
+        .collect();
+    assert_eq!(command, vec!["/model opus", "Set model to `opus`"]);
+}

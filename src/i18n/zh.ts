@@ -305,6 +305,8 @@ export const zh = {
   /* ----------------------------- 会话详情 ConversationDetail ----------------------------- */
   conversationDetailTitle: "会话详情",
   roleUser: "用户",
+  roleSystem: "系统",
+  roleSystemTitle: "Claude Code 自动写入的内容，不是用户发的消息",
   sidechainBadge: "子代理",
   thinkingLabel: "思考过程",
   toolResultLabel: "工具结果",
@@ -359,7 +361,10 @@ export const zh = {
   usageSeriesOutput: "输出",
   usageTimelineTitle: "每次调用的 Token（按调用顺序）",
   usageTimelineHint: "柱高 = 上下文 + 输出 · 点击跳到对应消息 · 不含子代理",
+  usageTimelineMergedHint:
+    "每根柱子代表相邻的 {count} 次调用，显示其中用量最大的一次 · 柱高 = 上下文 + 输出 · 点击跳到这一次 · 不含子代理",
   usageCallLabel: "第 {n} 次调用",
+  usageMergedLabel: "第 {from}–{to} 次调用中用量最大的一次",
   usageCallCostLine: "本次成本 {cost} · 命中率 {hit}",
   usageClickToJump: "点击跳到这条消息",
   usageByModelTitle: "按模型",
@@ -413,8 +418,6 @@ export const zh = {
   outlineTitle: "用户轮次",
   outlineEmpty: "没有用户消息",
   copyMessage: "复制消息文本",
-  loadedMessages: "已显示 {shown} / {total} 条消息",
-  showAllMessages: "显示全部",
   linkOpenExternal: "在浏览器中打开 {url}",
   linkLocalTarget: "链接目标：{target}（不在应用内打开）",
   remoteImageLink: "远程图片：{label}",
